@@ -1,6 +1,7 @@
 """The app's name in one place. Change these to rebrand it (the installer reads them too)."""
-APP_NAME = "Desktop Companion"          # shown in windows, the tray, shortcuts and the installer
-APP_ID = "DesktopCompanion"             # folder name in AppData, single-instance lock (no spaces)
+APP_NAME = "Chibi AI Desktop Companion"            # shown in windows, the tray, shortcuts and the installer
+REPO = "chibi-ai-desktop-companion"     # GitHub repository name
+APP_ID = "ChibiAIDesktopCompanion"               # folder name in AppData, single-instance lock (no spaces)
 VERSION = "1.0.0"
 PUBLISHER = ""                          # your name or studio, shown in Windows' Apps list
 DEFAULT_CHARACTER = "fubuki"            # the character new installs start with ("" = the simple drawn one)

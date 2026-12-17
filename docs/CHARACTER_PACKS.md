@@ -24,7 +24,7 @@ The handoff's richer manifest ([templates/character-pack/manifest.example.json](
 | Location | What |
 |---|---|
 | `character-packs/` (repository) / `app/characters/` (installed) | default packs that ship with the app |
-| `%LOCALAPPDATA%\DesktopCompanion\characters\` | packs the user made or imported; never touched by updates |
+| `%LOCALAPPDATA%\ChibiAIDesktopCompanion\characters\` | packs the user made or imported; never touched by updates |
 
 User packs win over default packs with the same id. A missing or broken pack falls back to the built-in drawn character.
 

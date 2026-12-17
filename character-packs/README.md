@@ -1,6 +1,6 @@
 # Character packs
 
-Default character packs that ship with Chibi Companion. Each folder is one pack: PNG poses plus `character.json`. Packs are data only and are never executed. The format is described in [docs/CHARACTER_PACKS.md](../docs/CHARACTER_PACKS.md).
+Default character packs that ship with Chibi AI Desktop Companion. Each folder is one pack: PNG poses plus `character.json`. Packs are data only and are never executed. The format is described in [docs/CHARACTER_PACKS.md](../docs/CHARACTER_PACKS.md).
 
 | Pack | Character | Status |
 |---|---|---|

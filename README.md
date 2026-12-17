@@ -1,4 +1,6 @@
-# Chibi Companion
+# Chibi AI Desktop Companion
+
+**chibi-ai-desktop-companion** · A chibi character that lives on your Windows desktop: chats with Claude or a local AI, helps around your PC, and lets you make your own characters.
 
 A free desktop companion for Windows: a little animated character that lives on your desktop, walks along the taskbar, reacts to what you do, and helps you around your PC. You can talk to her by typing, by a hotkey or by voice. She answers with Claude (through your own Claude subscription) or with a local AI model that runs on your PC.
 

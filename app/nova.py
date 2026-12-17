@@ -1,4 +1,4 @@
-"""Desktop Companion - a little character on your desktop that researches things for you.
+"""Chibi Companion - a little character on your desktop that researches things for you.
 
 Left-click her or press the hotkey to ask something. Drag her around.
 Double-click to pat. Right-click for the menu (Game mode, Quit).

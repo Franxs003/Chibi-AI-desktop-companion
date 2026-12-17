@@ -2,7 +2,7 @@
 
 ## Project identity
 
-Chibi Companion is an independent fan/community project. It is not affiliated with, endorsed by, or sponsored by COVER Corporation or hololive production.
+Chibi AI Desktop Companion is an independent fan/community project. It is not affiliated with, endorsed by, or sponsored by COVER Corporation or hololive production.
 
 ## Hololive-related character packs
 

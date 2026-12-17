@@ -1,6 +1,6 @@
 # Suisei (fan character pack)
 
-Unofficial fan pack of Hoshimachi Suisei. Default character pack of Chibi Companion.
+Unofficial fan pack of Hoshimachi Suisei. Default character pack of Chibi AI Desktop Companion.
 
 - Pictures: 21 poses (angry, blink_1, blink_2, cheer, dance, dragged, gaming, happy, idle, jump_air, jump_crouch, listening, music, sit, sleep, snack, talking, thinking, walk_1, walk_2, wave)
 - `character.json`: personality, wake words ("hey suisei" plus English sound-alikes), lines

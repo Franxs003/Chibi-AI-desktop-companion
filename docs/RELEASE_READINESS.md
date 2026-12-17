@@ -12,7 +12,7 @@ Open items before a public release. None of these blocks development or removes 
 | L4 | Contribution terms | `OPEN` | CONTRIBUTING.md wording is provisional until L1 is decided. |
 | L5 | Claude Code usage terms | `OPEN` | Confirm Anthropic's terms allow an app that drives each user's own Claude Code CLI with their own subscription. |
 | L6 | Third-party library licences | `IN PROGRESS` | Inventory in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). The installer bundles LGPL-3.0 libraries (pynput, pystray, edge-tts): ship their licence texts and keep them replaceable (they are separate files inside the install folder). |
-| L7 | Final app name | `OPEN` | Repository: "Chibi Companion". The app's `branding.py` still says "Desktop Companion". Pick one and set it in `branding.py`. |
+| L7 | Final app name | `DONE` | Repository `chibi-ai-desktop-companion`, app name "Chibi AI Desktop Companion" (set in `app/branding.py`). |
 
 ## Privacy and security
 

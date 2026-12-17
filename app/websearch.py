@@ -7,7 +7,7 @@ import urllib.request
 
 from storage import log
 
-UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) DesktopCompanion/1.0"}
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ChibiAIDesktopCompanion/1.0"}
 
 
 def _clean(s):

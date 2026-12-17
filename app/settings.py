@@ -20,12 +20,15 @@ OLD_LNK = STARTUP_LNK
 BG, FG, ACCENT = "#fffaf5", "#3a2a22", "#c15f3c"
 
 
+RENAMED_LNK = os.path.join(_STARTUP, "Desktop Companion.lnk")     # the app's earlier name
+
+
 def autostart_enabled():
-    return os.path.exists(STARTUP_LNK) or os.path.exists(OLD_LNK)
+    return any(os.path.exists(p) for p in (STARTUP_LNK, OLD_LNK, RENAMED_LNK))
 
 
 def set_autostart(on):
-    for p in (STARTUP_LNK, OLD_LNK):
+    for p in (STARTUP_LNK, OLD_LNK, RENAMED_LNK):
         if os.path.exists(p):
             os.remove(p)
     if on:
