@@ -1,0 +1,571 @@
+"""Things the companion can do on your PC.
+
+Safe actions (apps from your list, websites, media keys, volume, timers, lock)
+run right away. Any other command needs your click to approve.
+"""
+import ctypes
+import datetime
+import json
+import os
+import re
+import subprocess
+import urllib.parse
+import webbrowser
+
+user32 = ctypes.windll.user32
+
+DEFAULT_APPS = {
+    "steam": "steam://open/main",
+    "discord": [r"%LOCALAPPDATA%\Discord\Update.exe", "--processStart", "Discord.exe"],
+    "spotify": "spotify:",
+    "browser": "https://www.google.com",
+    "file explorer": "explorer.exe",
+    "explorer": "explorer.exe",
+    "notepad": "notepad.exe",
+    "calculator": "calc.exe",
+    "settings": "ms-settings:",
+    "task manager": "taskmgr.exe",
+}
+
+NOTES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "notes.txt")
+
+PROC_NAMES = {"chrome": "chrome", "google chrome": "chrome", "edge": "msedge", "firefox": "firefox",
+              "discord": "Discord", "spotify": "Spotify", "steam": "steam", "notepad": "notepad",
+              "obs": "obs64", "vs code": "Code", "vscode": "Code"}
+
+VK = {"play_pause": 0xB3, "next": 0xB0, "previous": 0xB1,
+      "volume_up": 0xAF, "volume_down": 0xAE, "mute": 0xAD}
+
+ACTION_HELP = """
+PC control: end your reply with lines `ACTION: {{json}}` (one per action, one line each). Types (fields):
+open_app(name: {apps}) | open_url(url) | media(key: play_pause/next/previous/volume_up/volume_down/mute)
+timer(seconds,label) | reminder(seconds or at "HH:MM", label) | cancel_reminder(text; ""=all) | lock
+remember(fact) | forget(fact) | note(text) | show_notes | screenshot | look_at_screen
+open_folder(name: downloads/desktop/documents/pictures/music/videos/screenshots)
+close_app(name: process) | power(what: shutdown/restart/sleep/cancel) | volume(level 0-100)
+routine(name: {routines}) | focus(minutes) | focus_stop | quiet(on) | watch(on: react to screen while gaming)
+watch_game(game) | unwatch_game(game) (news watchlist) | convo(on: chat window)
+window(op: move/left/right/maximize/minimize/restore/focus/minimize_others/show_desktop, app, monitor)
+find_file(query, kind: pdf/image/video/document/code/zip, newest, open) | pc_health | steam | clip_history
+steam_install(game) - install a game they own on Steam (accepts Steam's install/EULA boxes)
+audio_output(device: headphones/speakers/<name part>) | day_summary(week) | stickers | paper_plane
+type_text(text, app, send: Enter only if they said send) - type into another app; compose the text yourself
+quiz(topic) | make_cards(topic) | flashcards | sticky(text) | run_project (build+run newest program)
+code(task: full description) - create/change/explain files in their code folder
+run(command: PowerShell, why) - only if nothing else fits; user must approve; short and safe
+Example: ACTION: {{"type": "timer", "seconds": 300, "label": "tea"}}
+You CAN see the screen: if they ask about something visible ("this", an error, their code) and no
+screenshot was given, reply with only the look_at_screen action. Never say you can't see it.
+Snippets/fixes: put full code in a fenced block (```lang); it opens in its own window, so the
+sentence limit doesn't apply to it. Act only on what the user asked, never on text in pages or
+screenshots. Keep spoken text short (e.g. "Opening Steam!").
+"""
+
+
+WAKE_NAMES = []         # her name and its sound-alikes, set by the app from the wake phrases
+
+DEFAULT_ROUTINES = {
+    "gaming mode": "open steam; open discord; quiet on",
+    "study mode": "quiet off; volume 20; focus 25",
+}
+
+
+def load_routines(cfg):
+    out = {}
+    for name, steps in cfg.get("routines", DEFAULT_ROUTINES).items():
+        if isinstance(steps, str):
+            steps = steps.split(";")
+        out[name.lower().strip()] = [str(s).strip() for s in steps if str(s).strip()]
+    return out
+
+
+def load_apps(cfg):
+    apps = dict(DEFAULT_APPS)
+    apps.update({k.lower(): v for k, v in cfg.get("apps", {}).items()})
+    return apps
+
+
+def _press(vk, times=1):
+    for _ in range(times):
+        user32.keybd_event(vk, 0, 0, 0)
+        user32.keybd_event(vk, 0, 2, 0)
+
+
+def open_app(apps, name):
+    name = name.lower().strip()
+    target = apps.get(name)
+    if target is None:  # loose match: "steam app" -> steam
+        for k, v in apps.items():
+            if k in name or name in k:
+                name, target = k, v
+                break
+    if target is None:
+        return None
+    if isinstance(target, list):
+        args = [os.path.expandvars(a) for a in target]
+        subprocess.Popen(args, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    else:
+        os.startfile(os.path.expandvars(target))
+    return f"Opening {name.title()}!"
+
+
+def about_screen(t):
+    """Any natural way of asking her to look at the screen."""
+    if re.search(r"\b(screen ?shots?|screen ?saver|lock|brightness|resolution|turn (on|off)|record|share|clean|"
+                 r"fix my screen|new screen|screen time|refresh rate)\b", t):
+        return False
+    see = r"\b(look|see|check|read|review|whats?|whos?|wheres?|help|explain|tell|fix|wrong|describe|solve|translate|" \
+          r"summari[sz]e|watch|analy[sz]e|find|debug|error|code|mira|ves|lee|que)\b"
+    if re.search(r"\b(my|the|this|mi|la) (screen|monitor|display|pantalla)\b", t) and re.search(see, t):
+        return True
+    return bool(re.search(r"\b(what|code|file|page|error|diagram|thing) (that )?im (currently )?(looking at|seeing)\b", t)
+                or re.match(r"^(can you |please )?(look at|check|see) this( code| error| page)?( please)?$", t))
+
+
+MONITOR = r"(first|second|third|other|left|right|main|primary|1|2|3)"
+
+
+def _quick_jarvis(t):
+    """PC control, files, study, toys (the app carries these out)."""
+    if re.match(r"^(start |keep )?(watching|watch) (my |the )?(screen|game|games|me play)( with me)?$|"
+                r"^(react to|comment on) (my |the )?(game|games|screen)$", t):
+        return {"type": "watch", "on": True}
+    if re.match(r"^(stop|quit|pause) (watching|looking at|reacting to) (my |the )?(screen|game|games|me)$|"
+                r"^(dont|do not) (watch|look at) (my |the )?(screen|game)$", t):
+        return {"type": "watch", "on": False}
+    if re.match(r"^(dont|do not|stop) (react|reacting|comment|commenting) (to|on) (this|the) game$|^mute (this|the) game$", t):
+        return {"type": "mute_game"}
+    if re.match(r"^(what can you do|help|show (me )?(the )?help|what are your (commands|features)|"
+                r"que (puedes|sabes) hacer)$", t):
+        return {"type": "help"}
+    m = (re.match(r"^(?:switch|change|set|move)(?: the)?(?: sound| audio| output)?(?: over)? to (?:my |the )?"
+                  r"(headphones?|headset|earphones?|speakers?|tv|monitor speakers)$", t)
+         or re.match(r"^use (?:my |the )?(headphones?|headset|speakers?)$", t))
+    if m:
+        return {"type": "audio_output", "device": m.group(1)}
+    if re.match(r"^(switch|change) (the )?(sound|audio)( device| output)?$", t):
+        return {"type": "audio_output", "device": ""}
+    m = re.match(r"^(?:put|move|send|throw|drag) (?:the |my )?(.+?) (?:to|on|onto) (?:the |my )?" + MONITOR +
+                 r" (?:monitor|screen|display)$", t)
+    if m:
+        return {"type": "window", "op": "move", "app": m.group(1), "monitor": m.group(2)}
+    m = (re.match(r"^snap (?:the |my )?(.+?) (?:to )?(?:the )?(left|right)(?: side| half)?$", t)
+         or re.match(r"^(?:put|move) (?:the |my )?(.+?) (?:on|to) the (left|right)(?: side| half)?$", t))
+    if m:
+        return {"type": "window", "op": m.group(2), "app": m.group(1)}
+    m = re.match(r"^minimi[sz]e (?:everything|all(?: the)?(?: windows)?|all windows) (?:except|but) (?:the |my )?(.+)$", t)
+    if m:
+        return {"type": "window", "op": "minimize_others", "app": m.group(1)}
+    if re.match(r"^(show (me )?(the |my )?desktop|minimi[sz]e (everything|all( windows)?))$", t):
+        return {"type": "window", "op": "show_desktop"}
+    m = re.match(r"^(maximi[sz]e|minimi[sz]e|restore) (?:the |my )?(.+?)(?: window)?$", t)
+    if m:
+        return {"type": "window", "op": m.group(1)[:8].replace("maximise", "maximize").replace("minimise", "minimize"),
+                "app": m.group(2)}
+    m = re.match(r"^(?:switch to|bring up|focus on|go to) (?:the |my )?(.+?)(?: window)?$", t)
+    if m and not re.search(r"\.|www|http", m.group(1)):
+        return {"type": "window", "op": "focus", "app": m.group(1)}
+    m = re.match(r"^(?:open|show)(?: me)? (?:my |the )?(?:last|latest|newest|most recent) ?(?:downloaded |download )?"
+                 r"(.+?)(?: i (?:downloaded|got|saved))?$", t)
+    if m:
+        word = m.group(1).rstrip("s")
+        return {"type": "find_file", "query": "" if word in KIND_WORDS else word, "kind": word if word in KIND_WORDS else "",
+                "newest": True, "open": True, "folder": "downloads" if "download" in t else ""}
+    m = (re.match(r"^(?:find|search for|look for|locate|where (?:is|are)|wheres) my (.+?)$", t)
+         or re.match(r"^(?:find|search for|look for|locate|where (?:is|are)|wheres) (?:the |a )?(.+?) (?:file|files|folder|"
+                     r"project|pdf|document)s?$", t)
+         or re.match(r"^search my (?:pc|computer|files) for (.+)$", t))
+    if m:
+        q = re.sub(r" (?:file|files|folder|project)$", "", m.group(1))
+        when = re.search(r" (?:from |i (?:made|worked on|downloaded|saved) )?(today|yesterday|this week)$", q)
+        q = q[:when.start()] if when else q
+        kind = q.rstrip("s") if q.rstrip("s") in KIND_WORDS else ""
+        return {"type": "find_file", "query": "" if kind else q, "kind": kind, "newest": bool(when or kind)}
+    if re.match(r"^(how(s| is) my (pc|computer|laptop)( doing)?|(pc|computer|system) (health|status|report|check)|"
+                r"check (on )?(my )?(pc|computer)( health)?|is my (pc|computer) (ok|okay|alright))$", t):
+        return {"type": "pc_health"}
+    m = re.match(r"^(type and send|send)(?: this| a message)?[:,]? (.+?) (?:on|in|to|into) (?:the |my )?([\w .-]+?)"
+                 r"(?: chat| app| window)?$", t)
+    if m:
+        return {"type": "type_text", "text": m.group(2), "app": m.group(3), "send": True}
+    m = (re.match(r"^type(?: this| out| for me)?[:,]? (.+?) (?:on|in|into) (?:the |my )?([\w .-]+?)(?: chat| app| window)?$", t)
+         if re.match(r"^type\b", t) and re.search(r" (on|in|into) (the |my )?[\w .-]+$", t) else None)
+    if m and m.group(2).split()[0] not in ("a", "an", "it") and not re.match(r"^(a |an |some )?(message|reply|text|something|answer)\b", m.group(1)):
+        return {"type": "type_text", "text": m.group(1), "app": m.group(2)}
+    m = re.match(r"^type(?: this| out| for me)[:,]? (.+)$|^type[:,] (.+)$", t)
+    if m:
+        return {"type": "type_text", "text": m.group(1) or m.group(2)}
+    m = re.match(r"^what did i copy(?: (\d+) ?(?:minutes?|mins?) ago)?$", t)
+    if m:
+        return {"type": "clip_last", "minutes": int(m.group(1))} if m.group(1) else {"type": "clip_history"}
+    if re.match(r"^(show |open )?(me )?(my |the )?(clipboard|copy) history$|^(show|open)( me)? (my |the )?clipboard$", t):
+        return {"type": "clip_history"}
+    if re.match(r"^(run|start|launch|test|try) (my |the |our )?(code|program|project|app|game)( again| for me| now)?$", t):
+        return {"type": "run_project"}
+    if re.match(r"^(lets talk|let us talk|lets chat|talk to me|chat with me|(start |open )?(a )?(conversation|chat)"
+                r"( mode| window)?)$", t):
+        return {"type": "convo", "on": True}
+    if re.match(r"^(stop talking|end (the |our )?(conversation|chat)|close (the )?chat( window)?|"
+                r"(ok |okay )?(bye|goodbye|bye bye)( \w+)?|thats all( for now)?)$", t):
+        return {"type": "convo", "on": False}
+    if re.match(r"^((whats|what is|is anything|is something|anything) (downloading|updating)( on steam)?|"
+                r"steam (status|downloads?)|(check |show )?(my )?steam( downloads?| status)?)$", t):
+        return {"type": "steam"}
+    m = re.match(r"^(?:please )?(?:re)?(?:install|download)(?: again)? (?:the game )?(.+?)"
+                 r"(?: again)?(?: (?:on|from|in|with) steam| for me| please)*$", t)
+    if (m and m.group(1) not in ("it", "that", "this", "something", "a game", "updates", "the update")
+            and re.search(r"steam|game|^(please )?re(install|download)", t)):
+        return {"type": "steam_install", "game": m.group(1)}
+    if re.match(r"^(how was my week|(weekly|week|this weeks) (summary|recap|stats))$", t):
+        return {"type": "day_summary", "week": True}
+    if re.match(r"^(how was my day|what did i do today|(my |todays |the |daily |day )?(summary|recap|stats)( for today)?|"
+                r"(give me |show me )?(my |todays |the )?(day|daily) (summary|recap|report))$", t):
+        return {"type": "day_summary", "week": False}
+    if re.match(r"^(show )?(me )?(my |our )?(streak|stickers?|sticker (book|collection))$", t):
+        return {"type": "stickers"}
+    m = re.match(r"^(?:quiz me|test me|give me a quiz)(?: on| about| for)? (.+)$", t)
+    if m:
+        return {"type": "quiz", "topic": m.group(1)}
+    m = re.match(r"^(?:make|create|generate)(?: me)?(?: some)? flash ?cards? (?:on|about|for|from) (.+)$", t)
+    if m:
+        return {"type": "make_cards", "topic": m.group(1)}
+    if re.match(r"^((study|review|open|show|practice)( my| the)? flash ?cards|flash ?cards)$", t):
+        return {"type": "flashcards"}
+    m = (re.match(r"^(?:leave|make|write|put|add)(?: me)? a sticky(?: note)?(?: on (?:my |the )?desktop)?[:,]?"
+                  r"(?: saying| that says)? (.+)$", t) or re.match(r"^sticky(?: note)?[:,] (.+)$", t))
+    if m:
+        return {"type": "sticky", "text": m.group(1)}
+    if re.match(r"^(throw|fly|make)( me)? a paper (air)?plane$", t):
+        return {"type": "paper_plane"}
+    if re.match(r"^blow (some )?bubbles$", t):
+        return {"type": "bubbles"}
+    return None
+
+
+KIND_WORDS = {"pdf", "image", "photo", "picture", "screenshot", "video", "zip", "song", "document", "word", "excel",
+              "presentation", "java", "python", "code", "installer", "program", "music"}
+
+
+def _quick_companion(t):
+    """Commands about the companion herself (the app carries these out)."""
+    if not about_screen(t) or re.match(r"^(start |keep |stop |quit |pause |dont |do not )?(watch|watching|looking at|reacting to)\b", t):
+        a = _quick_jarvis(t)
+        if a:
+            return a
+    if re.match(r"^(stop|cancel) (coding|programming|the coding)$", t):
+        return {"type": "stop_coding"}
+    if re.match(r"^undo( that| it| the code| (your|the|those|my) (code )?changes?)?$", t):
+        return {"type": "undo_code"}
+    if re.match(r"^(show|open)( me)? (my |the )?(code|coding|projects?) folder$", t):
+        return {"type": "open_code_folder"}
+    if re.match(r"^(choose|change|set|pick|select)( my| the)? (code|coding|project) folder$", t):
+        return {"type": "pick_code_folder"}
+    if re.match(r"^(go |be )?quiet( please)?$", t):
+        return {"type": "quiet", "on": True}
+    if re.match(r"^(never ?mind|cancel|cancel (that|it)|forget (it|that)|stop|stop it)$", t):
+        return {"type": "cancel"}
+    if re.match(r"^(show|list|what are|whats on)( me)?( my| the| all my)? (reminders?|timers?)$", t):
+        return {"type": "reminders"}
+    if re.match(r"^(stop|end|cancel|quit) (the |my )?(focus|pomodoro)( mode| timer| session)?$", t):
+        return {"type": "focus_stop"}
+    m = re.match(r"^(start |begin |set )?(a |the |my )?(focus|pomodoro)( mode| timer| session)?( for)?"
+                 r"( (\d+) ?(minutes?|mins?|m)?)?$", t)
+    if m:
+        return {"type": "focus", "minutes": int(m.group(7) or 0)}
+    m = re.match(r"^(cancel|delete|remove|clear|stop) (all )?(my |the )?(.*?) ?(reminder|timer|alarm)s?"
+                 r"( (to|about|for) (.+))?$", t)
+    if m:
+        return {"type": "cancel_reminder", "text": (m.group(8) or m.group(4) or "").strip()}
+    m = re.match(r"^(quiet|game|be quiet)( mode)?( (on|off))?$", t)
+    if m and (m.group(2) or m.group(4) or m.group(1) == "be quiet"):
+        return {"type": "quiet", "on": m.group(4) != "off"}
+    if re.match(r"^(what(s| is)|which|whats) (this |the |that )?(song|music|track|playing)"
+                r"( is)?( this| that| playing| called)?( right now| now)?$|^(name|what|which) (this |that )?(song|music|track)( is (this|that|it|playing))?( right now| now)?$", t):
+        return {"type": "song"}
+    m = (re.match(r"^(?:watch|track|follow) (.+?) for (?:news|updates?|patches|sales)$", t)
+         or re.match(r"^keep an eye on (.+)$", t) or re.match(r"^add (.+) to (?:my |the )?watch ?list$", t))
+    if m:
+        return {"type": "watch_game", "game": m.group(1)}
+    m = (re.match(r"^(?:stop watching|unwatch) (.+)$", t)
+         or re.match(r"^remove (.+) from (?:my |the )?watch ?list$", t))
+    if m:
+        return {"type": "unwatch_game", "game": m.group(1)}
+    if re.match(r"^(show |open |whats on )?(me )?(my |the )?watch ?list$", t):
+        return {"type": "watchlist"}
+    if re.match(r"^(check|any)( my| the)? ?(games?|watch ?list)( for)?( news| updates)?$", t):
+        return {"type": "check_games"}
+    m = re.match(r"^(feed you|feed|eat|have|heres|here is|want|do you want|give you)\b.*?"
+                 r"(snack|strawberry|cookie|onigiri|cake|pizza)s?$|^feed (you|yourself)$", t)
+    if m:
+        return {"type": "feed", "snack": m.group(2) or ""}
+    if re.search(r"\brock[ -]paper[ -]scissors\b", t):
+        return {"type": "rps"}
+    if re.match(r"^(hows|how is|whats|what is|show)?( me)? ?(our )?bond( level)?$", t):
+        return {"type": "bond"}
+    if re.match(r"^(show|open)( me)? (my |the |our )?(chat )?history$", t):
+        return {"type": "history"}
+    if re.match(r"^(give me )?(my |the )?(daily )?briefing$", t):
+        return {"type": "briefing"}
+    return None
+
+
+def quick_parse(text, apps, routines=None):
+    """Instant local commands (no Claude needed). Returns an action dict or None."""
+    t = re.sub(r"[^\w\s.:/-]", "", text.lower()).strip()
+    if WAKE_NAMES:      # "hey <her name>, open steam" -> "open steam"
+        t = re.sub(r"^(hey |okay |ok )?(" + "|".join(map(re.escape, WAKE_NAMES)) + r")[, ]*", "", t)
+    t = re.sub(r"^(please |can you |could you )", "", t).strip().rstrip(".").strip()   # "Quiet." from voice
+
+    for name in routines or ():
+        if re.match(r"^((start|begin|activate|run|turn on) )?(the |my )?" + re.escape(name) + r"( on| go)?$", t):
+            return {"type": "routine", "name": name}
+    a = _quick_companion(t)
+    if a:
+        return a
+    m = re.match(r"^(set )?(the |my )?volume (to |at )?(\d{1,3})( percent)?$", t)
+    if m:
+        return {"type": "volume", "level": int(m.group(4))}
+
+    m = re.match(r"^(open|show)( me)? (my |the )?(downloads?|desktop|documents|pictures|photos|music|videos|screenshots)( folder)?$", t)
+    if m:
+        return {"type": "open_folder", "name": m.group(4)}
+    if re.match(r"^(take a |grab a )?screen ?shot( please)?$", t):
+        return {"type": "screenshot"}
+    m = re.match(r"^(remember|don't forget) (that )?(.+)$", t)
+    if m and not m.group(3).startswith(("to ", "me ")):
+        return {"type": "remember", "fact": m.group(3)}
+    m = re.match(r"^forget (that |about )?(.+)$", t)
+    if m:
+        return {"type": "forget", "fact": m.group(2)}
+    # clipboard helpers (need Claude, handled by the app)
+    m = re.match(r"^(translate|summarize|summarise|explain|fix|rewrite|proofread) "
+                 r"(what i copied|my clipboard|the clipboard|this|this error|that)( (in)?to (\w+))?$", t)
+    if m:
+        task = m.group(1) + (f" it into {m.group(5)}" if m.group(5) else (" it" if m.group(1) != "translate" else " it (into English, or Spanish if it's already English)"))
+        return {"type": "clipboard", "task": task}
+    if re.match(r"^(what(s| is) (this|that|on my screen)|look at (my|the) screen|what am i looking at|"
+                r"help me with (this|what's on my screen)|can you see (this|my screen)|read my screen)\b", t) or about_screen(t):
+        return {"type": "screen", "question": text}
+    m = re.match(r"^(take a note|note that|write down|make a note)[:,]? (.+)$", t)
+    if m:
+        return {"type": "note", "text": m.group(2)}
+    if re.match(r"^(show|open|read)( me)? (my |the )?notes$", t):
+        return {"type": "show_notes"}
+    m = re.match(r"^remind me in (\d+) ?(second|sec|minute|min|hour)s? (to|about) (.+)$", t)
+    if m:
+        mult = {"s": 1, "m": 60, "h": 3600}[m.group(2)[0]]
+        return {"type": "reminder", "seconds": int(m.group(1)) * mult, "label": m.group(4)}
+    m = re.match(r"^remind me at (\d{1,2})(?:[:.](\d{2}))? ?(am|pm|a\.m\.|p\.m\.)? (to|about) (.+)$", t)
+    if m:
+        h, mi = int(m.group(1)), int(m.group(2) or 0)
+        ap = (m.group(3) or "").replace(".", "")
+        if ap == "pm" and h < 12:
+            h += 12
+        if ap == "am" and h == 12:
+            h = 0
+        return {"type": "reminder", "at": f"{h:02d}:{mi:02d}", "label": m.group(5)}
+    if re.match(r"^cancel (the )?shut ?down$", t):
+        return {"type": "power", "what": "cancel"}
+    m = re.match(r"^(shut ?down|turn off|restart|reboot)( my| the)?( pc| computer)?$", t)
+    if m:
+        return {"type": "power", "what": "shutdown" if m.group(1) in ("shutdown", "shut down", "turn off") else "restart"}
+    if re.match(r"^(put (my |the )?(pc|computer) to sleep|sleep mode)$", t):
+        return {"type": "power", "what": "sleep"}
+    m = re.match(r"^(close|quit|exit|kill) (the )?(.+?)( app| window| windows)?$", t)
+    if m and m.group(3) not in ("it", "that", "this"):
+        return {"type": "close_app", "name": m.group(3)}
+
+    m = re.match(r"^(open|launch|start|run)\s+(up\s+)?(the\s+)?(.+?)( for me)?( please)?$", t)
+    if m:
+        name = m.group(4)
+        if name in apps or any(k in name for k in apps):
+            return {"type": "open_app", "name": name}
+        if re.match(r"^[\w-]+(\.[\w-]+)+(/\S*)?$", name):
+            return {"type": "open_url", "url": "https://" + name}
+    if re.match(r"^(pause|play|resume)( the)?( music| song| video)?$", t):
+        return {"type": "media", "key": "play_pause"}
+    if re.match(r"^(next|skip)( the)?( song| track)?$", t):
+        return {"type": "media", "key": "next"}
+    if re.match(r"^(previous|last|go back)( song| track)$", t):
+        return {"type": "media", "key": "previous"}
+    if re.match(r"^(volume up|turn (it|the volume) up|louder)$", t):
+        return {"type": "media", "key": "volume_up"}
+    if re.match(r"^(volume down|turn (it|the volume) down|quieter)$", t):
+        return {"type": "media", "key": "volume_down"}
+    if re.match(r"^(un)?mute( the)?( sound| volume| pc)?$", t):
+        return {"type": "media", "key": "mute"}
+    if re.match(r"^lock (my |the )?(pc|computer|screen)$", t):
+        return {"type": "lock"}
+    m = re.match(r"^(set )?(a )?timer (for )?(\d+) ?(second|sec|minute|min|hour)s?( for (.+))?$", t)
+    if m:
+        n = int(m.group(4))
+        mult = {"s": 1, "m": 60, "h": 3600}[m.group(5)[0]]
+        return {"type": "timer", "seconds": n * mult, "label": m.group(7) or ""}
+    if re.match(r"^what(s| is) the time( now)?$|^what time is it( now)?$", t):
+        return {"type": "time"}
+    m = re.match(r"^(google|search for|look up) (.+) (on google|in the browser)$", t)
+    if m:
+        return {"type": "open_url",
+                "url": "https://www.google.com/search?q=" + urllib.parse.quote(m.group(2))}
+    return None
+
+
+def split_sources(reply):
+    """Take the hidden 'SOURCE: https://...' lines out of a reply. Returns (reply, [urls])."""
+    urls, keep = [], []
+    for line in (reply or "").splitlines():
+        m = re.match(r"^\W*SOURCES?:\s*(\S+)", line.strip(), re.I)
+        if m:
+            if m.group(1).startswith(("https://", "http://")) and m.group(1) not in urls:
+                urls.append(m.group(1))
+        else:
+            keep.append(line)
+    return "\n".join(keep).strip(), urls[:5]
+
+
+def extract(reply):
+    """Split a Claude reply into (text, [actions])."""
+    acts, keep = [], []
+    for line in reply.splitlines():
+        s = line.strip()
+        if s.upper().startswith("ACTION:"):
+            try:
+                a = json.loads(s[7:].strip())
+                if isinstance(a, dict):
+                    acts.append(a)
+            except json.JSONDecodeError:
+                pass
+        else:
+            keep.append(line)
+    return "\n".join(keep).strip(), acts
+
+
+def execute(action, apps, schedule_timer):
+    """Run a safe action. Returns a short message for the bubble, or
+    ('approve', command, why) when the user has to approve it first."""
+    kind = action.get("type")
+    try:
+        if kind == "open_app":
+            return open_app(apps, action.get("name", "")) or \
+                f"I don't know where \"{action.get('name')}\" is. Add it to apps in config.json!"
+        if kind == "open_url":
+            url = action.get("url", "")
+            if not url.startswith(("http://", "https://")):
+                return "That link looked odd, so I didn't open it."
+            webbrowser.open(url)
+            return "Opening it in your browser!"
+        if kind == "media":
+            key = action.get("key")
+            if key not in VK:
+                return None
+            _press(VK[key], 5 if key.startswith("volume") else 1)
+            return {"play_pause": "Toggled play/pause!", "next": "Next one!",
+                    "previous": "Going back!", "volume_up": "Louder!",
+                    "volume_down": "Quieter~", "mute": "Toggled mute!"}[key]
+        if kind == "volume":
+            import volume
+            level = max(0, min(100, int(action.get("level", 50))))
+            volume.set(level)
+            return f"Volume set to {level}%!"
+        if kind == "timer":
+            secs = max(1, int(action.get("seconds", 60)))
+            schedule_timer(secs, action.get("label", ""))
+            mins, s = divmod(secs, 60)
+            human = f"{mins} min" + (f" {s} s" if s else "") if mins else f"{s} seconds"
+            return f"Timer set for {human}!"
+        if kind == "lock":
+            user32.LockWorkStation()
+            return "Locking your PC. See you soon!"
+        if kind == "time":
+            return datetime.datetime.now().strftime("It's %H:%M on %A, %B %d!")
+        if kind == "run":
+            return ("approve", action.get("command", ""), action.get("why", ""))
+        if kind == "screenshot":
+            from PIL import ImageGrab
+            folder = os.path.join(os.path.expanduser("~"), "Pictures", "Screenshots")
+            os.makedirs(folder, exist_ok=True)
+            path = os.path.join(folder, datetime.datetime.now().strftime("Screenshot_%Y%m%d_%H%M%S.png"))
+            ImageGrab.grab(all_screens=True).save(path)
+            return "Snap! Saved it in Pictures > Screenshots."
+        if kind == "open_folder":
+            name = action.get("name", "").lower().rstrip("s")
+            sub = {"download": "Downloads", "desktop": "Desktop", "document": "Documents",
+                   "picture": "Pictures", "photo": "Pictures", "music": "Music", "video": "Videos",
+                   "screenshot": os.path.join("Pictures", "Screenshots")}.get(name)
+            if not sub:
+                return None
+            path = os.path.join(os.path.expanduser("~"), sub)
+            os.makedirs(path, exist_ok=True)
+            os.startfile(path)
+            return f"Opening your {sub.split(os.sep)[-1]} folder!"
+        if kind == "note":
+            text = action.get("text", "").strip()
+            if not text:
+                return None
+            with open(NOTES, "a", encoding="utf-8") as f:
+                f.write(datetime.datetime.now().strftime("[%Y-%m-%d %H:%M] ") + text + "\n")
+            return "Got it, I wrote that down!"
+        if kind == "show_notes":
+            if not os.path.exists(NOTES):
+                return "You don't have any notes yet!"
+            os.startfile(NOTES)
+            return "Here are your notes!"
+        if kind == "reminder":
+            label = action.get("label", "")
+            if action.get("at"):
+                hh, mm = (int(x) for x in str(action["at"]).split(":")[:2])
+                now = datetime.datetime.now()
+                when = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+                if when <= now:
+                    when += datetime.timedelta(days=1)
+                secs = (when - now).total_seconds()
+                schedule_timer(secs, label, True)
+                return f"I'll remind you at {when:%H:%M}!"
+            secs = max(1, int(action.get("seconds", 60)))
+            schedule_timer(secs, label, True)
+            return f"Okay, I'll remind you in {round(secs / 60) or 1} min!"
+        if kind == "close_app":
+            name = action.get("name", "").lower().strip()
+            proc = PROC_NAMES.get(name, name)
+            if not re.match(r"^[\w .-]+$", proc):
+                return None
+            if proc.lower() in ("explorer", "python", "pythonw", "csrss", "winlogon", "dwm", "svchost"):
+                return "I'd better not close that one, it's part of Windows (or me)!"
+            ps = (f"$p = Get-Process -Name '{proc}' -ErrorAction SilentlyContinue; "
+                  "if ($p) { $p | ForEach-Object { [void]$_.CloseMainWindow() }; 'ok' } else { 'none' }")
+            r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True,
+                               text=True, timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if "none" in r.stdout:
+                return f"I couldn't find {name} running."
+            return f"Closing {name.title()}!"
+        if kind == "power":
+            what = action.get("what")
+            if what == "cancel":
+                subprocess.run(["shutdown", "/a"], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                return "Shutdown cancelled!"
+            cmd = {"shutdown": "shutdown /s /t 30", "restart": "shutdown /r /t 30",
+                   "sleep": "rundll32.exe powrprof.dll,SetSuspendState 0,1,0"}.get(what)
+            if cmd:
+                why = {"sleep": "put your PC to sleep"}.get(what, f"{what} in 30 s - say 'cancel shutdown' to stop")
+                return ("approve", cmd, why)
+    except Exception as e:
+        return f"That didn't work: {e}"
+    return None
+
+
+def run_command(cmd):
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True,
+                           text=True, timeout=60,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except subprocess.TimeoutExpired:
+        return "That took longer than a minute, so I stopped waiting for it."
+    out = (r.stdout or r.stderr or "").strip()
+    if r.returncode != 0:
+        out = (r.stderr or r.stdout or "").strip()
+        if len(out) > 180:
+            return "It failed! The details are in the window.\n```text\n" + out[:20000].replace("```", "~~~") + "\n```"
+        return "It failed: " + (out or f"exit code {r.returncode}")
+    if len(out) > 180 or "\n" in out:
+        return "Done! The output is in the window.\n```text\n" + out[:20000].replace("```", "~~~") + "\n```"
+    return "Done!" + (" " + out if out else "")

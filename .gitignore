@@ -1,0 +1,32 @@
+# personal data (the app keeps these next to the code when run from source)
+config.json
+memory.json
+history.json
+state.json
+usage.json
+daylog.json
+sticky.json
+streak.json
+watch_notes.json
+watchlist.json
+reminders.json
+flashcards.json
+notes.txt
+*.log
+*.wav
+
+# private and user-made characters (default packs live in character-packs/)
+app/characters/
+
+# downloaded models and build output
+app/models/
+release/
+build/
+dist/
+*.spec
+__pycache__/
+*.pyc
+
+# secrets
+.env
+*.key

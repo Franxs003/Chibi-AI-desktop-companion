@@ -1,0 +1,70 @@
+{
+  "name": "Fubuki",
+  "personality": "a playful white fox girl with fluffy ears and a big tail, friendly and upbeat, who loves games and teasing a little, and insists she is a fox, not a cat",
+  "wake_words": [
+    "hey fubuki",
+    "hey fox"
+  ],
+  "lines": {
+    "greeting": [
+      "{part}, {name}! Your fox is here~ 🦊",
+      "{part}! Ready for a fun day, {name}?",
+      "Yahoo~ {part}, {name}!",
+      "{part}! I kept your desktop warm for you~",
+      "{part}, {name}! Let's do our best today!"
+    ],
+    "idle": [
+      "*swishes tail*",
+      "Hmm~ what should we play later?",
+      "I'm a fox, okay? Not a cat!",
+      "My ears are picking up good vibes~",
+      "Fluffy tail, happy fox~ ✨"
+    ],
+    "pat": [
+      "Ehehe~ more pats please!",
+      "My ears are getting all floppy~ 💕",
+      "Fox approved! 🦊",
+      "Waaah, so nice~",
+      "Keep going, I deserve it~"
+    ],
+    "poke": [
+      "Hey! What was that for?",
+      "Ehh? Did you need something?",
+      "Careful with the ears!",
+      "Poke poke yourself!",
+      "Mm? I'm listening~"
+    ],
+    "annoyed": [
+      "Okay, that's enough pokes! 😤",
+      "Grrr... foxes can bite, you know!",
+      "I'm going to sulk now. Hmph!",
+      "Stop it, my tail is getting frizzy!",
+      "You're lucky I like you!"
+    ],
+    "sulk": [
+      "You left me alone for sooo long...",
+      "Hmph. I wasn't waiting. At all.",
+      "My tail got cold without you...",
+      "Finally! I was getting bored~",
+      "You forgot about your fox, didn't you?"
+    ],
+    "welcome_back": [
+      "Welcome back! 🦊",
+      "Yay, you're back~",
+      "Missed you! Let's keep going!",
+      "Okaeri~!",
+      "There you are! I saved your spot~"
+    ]
+  },
+  "sounds_like": [
+    "hey foo bookie",
+    "hey fu bookie",
+    "hey few bookie",
+    "hey who bookie",
+    "hey foo bucky",
+    "hey phoebe",
+    "okay foo bookie",
+    "hey fox",
+    "okay fox"
+  ]
+}

@@ -1,0 +1,95 @@
+"""Talk to a local AI model through the OpenAI-compatible API that almost every local runner offers:
+Ollama (http://localhost:11434/v1), LM Studio (http://localhost:1234/v1), llama.cpp server, vLLM,
+KoboldCpp, Jan, text-generation-webui... Only the standard library is used.
+"""
+import base64
+import json
+import os
+import urllib.error
+import urllib.request
+
+from storage import log
+
+PRESETS = {
+    "Ollama": "http://localhost:11434/v1",
+    "LM Studio": "http://localhost:1234/v1",
+    "llama.cpp / KoboldCpp": "http://localhost:8080/v1",
+    "Jan": "http://localhost:1337/v1",
+}
+
+
+class LocalError(Exception):
+    pass
+
+
+class Local:
+    def __init__(self, url, model="", key=""):
+        self.url = (url or PRESETS["Ollama"]).rstrip("/")
+        if not self.url.endswith("/v1"):
+            self.url += "/v1"
+        self.model = model
+        self.key = key
+        self.no_think = True        # ask thinking models (qwen3, deepseek-r1...) to answer straight away
+
+    def _req(self, path, body=None, timeout=120):
+        headers = {"Content-Type": "application/json"}
+        if self.key:
+            headers["Authorization"] = "Bearer " + self.key
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(self.url + path, data=data, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            raise LocalError(f"{e.code}: {e.read().decode('utf-8', 'replace')[:200]}")
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            raise LocalError(str(getattr(e, "reason", e)))
+
+    def models(self):
+        """Names of the models the server has (empty list if it isn't running)."""
+        try:
+            return [m.get("id") for m in self._req("/models", timeout=5).get("data", []) if m.get("id")]
+        except LocalError:
+            return []
+
+    def pick_model(self):
+        if not self.model:
+            ms = self.models()
+            if not ms:
+                raise LocalError("no model found - is the local AI app running?")
+            self.model = ms[0]
+        return self.model
+
+    def chat(self, system, messages, image=None, max_tokens=400, timeout=120):
+        """messages: [{"role": "user"/"assistant", "content": "..."}]. image: path to a picture for the
+        last user message (needs a vision model, e.g. qwen2.5-vl, llava, gemma3)."""
+        msgs = [{"role": "system", "content": system}] + [dict(m) for m in messages]
+        if image and os.path.exists(image):
+            with open(image, "rb") as f:
+                b64 = base64.b64encode(f.read()).decode()
+            mime = "image/png" if image.lower().endswith(".png") else "image/jpeg"
+            msgs[-1]["content"] = [{"type": "text", "text": msgs[-1]["content"]},
+                                   {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}}]
+        body = {"model": self.pick_model(), "messages": msgs, "max_tokens": max_tokens, "temperature": 0.7,
+                "stream": False}
+        if self.no_think:
+            body["reasoning_effort"] = "none"
+        try:
+            d = self._req("/chat/completions", body, timeout)
+        except LocalError as e:
+            if not self.no_think or not str(e).startswith("4"):
+                raise
+            self.no_think = False               # this server doesn't know that option
+            body.pop("reasoning_effort")
+            d = self._req("/chat/completions", body, timeout)
+        try:
+            text = d["choices"][0]["message"].get("content") or ""
+        except (KeyError, IndexError, TypeError):
+            raise LocalError("unexpected reply: " + json.dumps(d)[:200])
+        if not text.strip() and d["choices"][0].get("finish_reason") == "length" and max_tokens < 4000:
+            return self.chat(system, messages, image, max_tokens * 4, timeout)    # it spent it all thinking
+        if "</think>" in text:                 # reasoning models (qwen3, deepseek-r1) think out loud first
+            text = text.split("</think>")[-1]
+        u = d.get("usage") or {}
+        log.info("Local model %s: %s in / %s out tokens", self.model, u.get("prompt_tokens"), u.get("completion_tokens"))
+        return text.strip()

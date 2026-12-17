@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "id": "community.example-character",
+  "name": "Example Character",
+  "version": "1.0.0",
+  "description": "Replace with a short description.",
+  "creator": "Creator name",
+  "app_compatibility": {
+    "min_version": "0.1.0",
+    "max_version": null
+  },
+  "entry": {
+    "idle": "animations/idle",
+    "walk": "animations/walk"
+  },
+  "assets": {
+    "allowed_formats": [
+      "png",
+      "webp",
+      "gif"
+    ],
+    "license": "SPDX identifier or custom licence URL",
+    "attribution": "Required attribution text, or empty string"
+  },
+  "rights": {
+    "asset_origin": "original",
+    "third_party_material": false,
+    "redistribution_cleared": false,
+    "evidence_record": "RIGHTS_CLEARANCE.md"
+  },
+  "personality": {
+    "enabled": false,
+    "profile": "personality.json"
+  }
+}

@@ -1,0 +1,410 @@
+"""Answers questions using your Claude subscription via the Claude Code CLI.
+
+Runs:  claude -p "<question>" --output-format json --allowedTools WebSearch,WebFetch
+Only web search/fetch are allowed - no file or shell access.
+"""
+import datetime
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+
+import llm
+from storage import log
+
+NEED_WEB = "NEED_WEB"
+# questions that clearly need the internet go straight to Claude in hybrid mode (no wasted local try)
+WEB_HINT = re.compile(r"\b(weather|forecast|news|latest|today|tonight|tomorrow|this week|price|cost|stock|score|"
+                      r"who won|results?|release date|released|patch notes|search|look up|google|online|"
+                      r"open now|near me|tiempo|noticias|precio|busca)\b", re.I)
+LOCAL_RULES = ("\nYou have no internet access. If answering needs current or online information (news, weather, "
+               "prices, scores, release dates, anything after your training), reply with exactly NEED_WEB and nothing else.")
+
+SYSTEM = (
+    "You are {name}, {personality}, living on the user's "
+    "Windows desktop. Today is {date}. Answer in at most 3 short sentences of plain "
+    "text (no markdown, no lists, no links) because your reply is shown in a small "
+    "speech bubble. Use web search whenever the question needs current or factual "
+    "information you are not sure about. Be warm and a little playful, but put the "
+    "answer first. Feel free to add one or two cute emoji when it fits (like a heart or a smile), but not in every sentence. "
+    "Always reply in the language the user writes or speaks in. "
+    "{where}"
+)
+
+
+def find_claude():
+    exe = shutil.which("claude")
+    if exe:
+        return exe
+    for p in (r"~\.local\bin\claude.exe", r"~\AppData\Roaming\npm\claude.cmd"):
+        p = os.path.expanduser(p)
+        if os.path.exists(p):
+            return p
+    return None
+
+
+class Cancelled(Exception):
+    pass
+
+
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+class Brain:
+    def __init__(self, name="Companion", model="", effort="", location=""):
+        self.name = name
+        self.model = model          # e.g. "claude-opus-5-5", "haiku"; empty = Claude Code default
+        self.effort = effort        # "low" / "medium" / "high"; empty = default
+        self._help = None
+        self.location = location
+        self.extra = ""             # extra instructions (PC actions), set by the app
+        self.personality = "a cheerful little chibi desktop companion"     # from the character pack
+        self.memory_fn = None       # returns the "things you remember" text
+        self.session = None
+        self._proc = None           # the running question, so it can be cancelled
+        self._lock = threading.Lock()
+        self.last = 0
+        self.workdir = os.path.join(tempfile.gettempdir(), "companion_brain")
+        os.makedirs(self.workdir, exist_ok=True)
+        self.backend = "claude"     # "claude", "local" (only the local model) or "hybrid" (local first, Claude for the web)
+        self.local = None           # llm.Local
+        self.history = []           # local model's short conversation
+        self.used = {"claude": 0, "local": 0}
+        self.local_web = True       # local mode may search the web (DuckDuckGo + wttr.in for weather)
+        self.on_usage = None        # called with the token counts of every Claude reply (usage meter)
+        self.over_limit = None      # returns True when today's Claude budget is used up
+
+    def _local_web(self, system, question, prompt):
+        """Search the web for free, then let the local model answer from the results."""
+        import websearch
+        q = re.sub(r"^(hey|ok|okay)\s+\w+[,!]?\s*", "", question, flags=re.I)
+        found, sources = "", []
+        if re.search(r"\b(weather|forecast|rain|temperature|tiempo|llover|clima|wetter|météo|meteo)\b", q, re.I):
+            found = websearch.weather(self.location)
+            if found:
+                sources = ["https://wttr.in/" + self.location.replace(" ", "+")]
+        if not found:
+            res = websearch.search(q)
+            found = websearch.as_context(res)
+            sources = [u for _, u, _ in res[:3]]
+        if not found:
+            return None
+        reply = self._local(system.replace(LOCAL_RULES, "") + "\nAnswer using these web results (today's info). "
+                            "Don't mention that you searched unless asked.",
+                            f"Web results:\n{found}\n\nQuestion: {prompt}", max_tokens=500)
+        if reply and sources:
+            reply = reply.replace(NEED_WEB, "").strip() + "\n" + "\n".join("SOURCE: " + u for u in sources)
+        return reply
+
+    def use_local(self, backend, url="", model="", key=""):
+        self.backend = backend if backend in ("claude", "local", "hybrid") else "claude"
+        self.local = llm.Local(url, model, key) if (self.backend != "claude" or url) else None
+
+    @property
+    def mode(self):
+        """The mode right now: over today's Claude limit, the local model takes over (if there is one)."""
+        if self.backend != "local" and self.local and self.over_limit and self.over_limit():
+            return "local"
+        return self.backend
+
+    def _count(self, data):
+        self.used["claude"] += 1
+        if self.on_usage:
+            try:
+                self.on_usage("claude", data)
+            except Exception:
+                log.exception("Usage meter failed")
+
+    def _lean(self, exe, system, effort="low"):
+        """Our own short system prompt instead of Claude Code's big built-in one (saves ~2,000 tokens a call),
+        and none of the user's Claude Code settings, plugins, skills or MCP servers."""
+        if self._supports(exe, "--system-prompt"):
+            cmd = ["--system-prompt", system]
+            for flag, extra in (("--setting-sources", [""]), ("--strict-mcp-config", []),
+                                ("--disable-slash-commands", [])):
+                if self._supports(exe, flag):
+                    cmd += [flag] + extra
+        else:
+            cmd = ["--append-system-prompt", system]
+        if self.model:
+            cmd += ["--model", self.model]
+        if effort and self._supports(exe, "--effort"):
+            cmd += ["--effort", effort]
+        return cmd
+
+    def _local(self, system, prompt, image=None, max_tokens=300, history=None, timeout=120):
+        """Ask the local model. None if it isn't set up or failed (then Claude may take over)."""
+        if not self.local:
+            return None
+        try:
+            r = self.local.chat(system, (history or []) + [{"role": "user", "content": prompt}], image=image,
+                                max_tokens=max_tokens, timeout=timeout)
+            self.used["local"] += 1
+            if self.on_usage:
+                self.on_usage("local", None)
+            return r
+        except llm.LocalError as e:
+            log.warning("Local model failed: %s", e)
+            return None
+
+    def _claude_json(self, cmd, timeout):
+        r = subprocess.run(cmd, cwd=self.workdir, capture_output=True, text=True, encoding="utf-8",
+                           input="", timeout=timeout, creationflags=NO_WINDOW)
+        data = json.loads(r.stdout)
+        self._count(data)
+        return data
+
+    def _supports(self, exe, flag):
+        if self._help is None:
+            try:
+                self._help = subprocess.run([exe, "--help"], capture_output=True, text=True,
+                                            encoding="utf-8", timeout=30,
+                                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+            except Exception:
+                self._help = ""
+        return flag in self._help
+
+    def cancel(self):
+        """Stop the question she's working on right now."""
+        with self._lock:
+            p, self._proc = self._proc, None
+        if p and p.poll() is None:
+            subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True,
+                           creationflags=NO_WINDOW)
+
+    def _run_cancellable(self, cmd, text, timeout, cwd=None):
+        p = subprocess.Popen(cmd, cwd=cwd or self.workdir, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True, encoding="utf-8", creationflags=NO_WINDOW)
+        with self._lock:
+            self._proc = p
+        try:
+            out, err = p.communicate(text, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            self.cancel()
+            p.communicate()
+            raise
+        with self._lock:
+            if self._proc is not p:
+                raise Cancelled()
+            self._proc = None
+        return out, err
+
+    def code(self, task, folder, system, effort="medium"):
+        """Let Claude Code work on the files in one folder. Returns (summary, finished)."""
+        exe = find_claude()
+        if not exe:
+            return "I can't find Claude Code, so I can't write code yet!", False
+        if not self._supports(exe, "--restricted"):
+            return "Your Claude Code is too old for this. Run 'claude update' in a terminal, then try again!", False
+        cmd = [exe, "-p", "--output-format", "json", "--restricted", "--strict-mcp-config",
+               "--permission-mode", "acceptEdits", "--tools", "Read,Write,Edit,Glob,Grep",
+               "--append-system-prompt", system]
+        if self.model:
+            cmd += ["--model", self.model]
+        if effort and self._supports(exe, "--effort"):
+            cmd += ["--effort", effort]
+        if self.session and time.time() - self.last < 3600:      # "now add a delete method too"
+            cmd += ["--resume", self.session]
+        try:
+            out, err = self._run_cancellable(cmd, task, 900, cwd=folder)
+            data = json.loads(out)
+            self._count(data)
+        except Cancelled:
+            return None, False
+        except subprocess.TimeoutExpired:
+            return "That was taking over 15 minutes, so I stopped. Maybe ask for a smaller piece?", False
+        except (OSError, ValueError) as e:
+            log.error("Coding failed: %r", e)
+            return "Claude Code had a problem while I was coding. Try again?", False
+        if data.get("is_error"):
+            res = str(data.get("result", ""))
+            log.error("Coding error: %s", res[:500])
+            return ("We've hit your Claude usage limit for now!" if "limit" in res.lower()
+                    else f"Something went wrong: {res[:150]}"), False
+        self.session, self.last = data.get("session_id"), time.time()
+        return (data.get("result") or "All done!").strip(), True
+
+    def background(self, prompt):
+        """A quiet web research job (game watchlist). Doesn't touch the chat. None if it failed."""
+        exe = find_claude()
+        if not exe:
+            return None
+        if self.mode == "local":
+            return None
+        cmd = [exe, "-p", prompt, "--output-format", "json",
+               "--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch"]
+        cmd += self._lean(exe, "You research things on the web and reply briefly in plain text.")
+        try:
+            data = self._claude_json(cmd, 240)
+        except Exception as e:
+            log.warning("Background research failed: %r", e)
+            return None
+        if data.get("is_error"):
+            log.warning("Background research failed: %s", str(data.get("result"))[:200])
+            return None
+        return data.get("result") or ""
+
+    def quick(self, prompt, timeout=180):
+        """A one-off job with no tools and no chat session (quizzes, flashcards). None if it failed."""
+        if self.mode != "claude":
+            r = self._local("You are a helpful study assistant. Follow the requested format exactly.", prompt,
+                            max_tokens=2000, timeout=timeout)
+            if r is not None or self.mode == "local":
+                return r
+        exe = find_claude()
+        if not exe:
+            return None
+        cmd = [exe, "-p", prompt, "--output-format", "json", "--tools", ""]
+        cmd += self._lean(exe, "You are a helpful study assistant. Follow the requested format exactly.")
+        try:
+            data = self._claude_json(cmd, timeout)
+        except Exception as e:
+            log.warning("Quick job failed: %r", e)
+            return None
+        return None if data.get("is_error") else (data.get("result") or "")
+
+    def look(self, prompt, timeout=120, image=None):
+        """Look at a screenshot in the work folder and answer (screen watching). Only reads that folder."""
+        system = (f"You are {self.name}, {self.personality}, watching the user play. "
+                  + (self.memory_fn() if self.memory_fn else ""))
+        if self.mode != "claude":
+            m = re.search(r"saved at: (.+?\.(?:png|jpg))", prompt)
+            pic = image or (m.group(1) if m else None)
+            r = self._local(system, re.sub(r"\(A screenshot.*?Read that image\.\)\n?", "", prompt, flags=re.S),
+                            image=pic, max_tokens=150, timeout=timeout)
+            if r is not None or self.mode == "local":
+                return r
+        exe = find_claude()
+        if not exe:
+            return None
+        cmd = [exe, "-p", prompt, "--output-format", "json", "--tools", "Read", "--allowedTools", "Read"]
+        cmd += self._lean(exe, system)
+        if self._supports(exe, "--restricted"):
+            cmd += ["--restricted"]
+        try:
+            data = self._claude_json(cmd, timeout)
+        except Exception as e:
+            log.warning("Screen look failed: %r", e)
+            return None
+        return None if data.get("is_error") else (data.get("result") or "")
+
+    def comment(self, situation, mood_level):
+        """One short unprompted line reacting to what the user is doing (no tools, fast)."""
+        system = (f"You are {self.name}, {self.personality}, with a {mood_level} attitude toward "
+                  "the user. " + (self.memory_fn() if self.memory_fn else ""))
+        prompt = (f"Situation on the user's PC: {situation}\n"
+                  "Write ONE short, natural, playful line (max 15 words) you'd say out of the blue about it. "
+                  "Be specific to the situation (game, app, song, time of day), not generic. "
+                  "At most one emoji. No quotes, no ACTION lines - reply with only the line.")
+        if self.mode == "claude" and self.over_limit and self.over_limit():
+            return None
+        if self.mode != "claude":
+            text = self._local(system, prompt, max_tokens=60, timeout=90)
+            if text is None and self.mode == "local":
+                return None
+        else:
+            text = None
+        if text is None:
+            exe = find_claude()
+            if not exe:
+                return None
+            cmd = [exe, "-p", prompt, "--output-format", "json", "--tools", ""] + self._lean(exe, system)
+            try:
+                data = self._claude_json(cmd, 90)
+            except Exception:
+                return None
+            if data.get("is_error"):
+                return None
+            text = data.get("result") or ""
+        line = text.strip().strip('"').splitlines()
+        return line[0][:160] if line else None
+
+    def ask(self, question, on_status=None, context="", stdin_text=None, image=None, fresh=False):
+        """context: what's on screen right now; stdin_text: e.g. clipboard contents;
+        image: path to a screenshot Claude may look at; fresh: don't continue the chat."""
+        system = SYSTEM.format(name=self.name, personality=self.personality,
+                               date=datetime.date.today().strftime("%A, %B %d, %Y"),
+                               where=(f"The user lives in {self.location}; use that when they say here, my area, local, etc." if self.location else "If you need the user's location, ask them for their city."))
+        system += "\n" + (self.memory_fn() if self.memory_fn else "")
+        system += ("\nIf the user tells you something worth remembering long-term about themselves "
+                   "(name, likes, games they play, plans), save it with an ACTION line "
+                   '{"type": "remember", "fact": "..."}; to forget: {"type": "forget", "fact": "..."}.')
+        system += ("\nIf you used the web, finish with up to 3 lines like 'SOURCE: https://...' for the pages "
+                   "your answer came from. They are hidden from the bubble and shown in the history window.")
+        prompt = question
+        if context:
+            prompt = f"[Right now on the user's PC: {context}]\n{question}"
+        if self.mode != "claude":
+            local_prompt = prompt + (f"\n\n[Text the user gave you:]\n{stdin_text[:6000]}" if stdin_text else "")
+            if fresh or time.time() - self.last > 600:
+                self.history = []
+            sys_local = (system.replace("Use web search whenever the question needs current or factual "
+                                        "information you are not sure about. ", "")
+                         + "\n" + self.extra + LOCAL_RULES)
+            reply = None
+            hinted = bool(WEB_HINT.search(question))
+            if self.mode == "local" and self.local_web and hinted:
+                reply = self._local_web(sys_local, question, local_prompt)
+            elif not (self.mode == "hybrid" and hinted):
+                reply = self._local(sys_local, local_prompt, image=image, max_tokens=500, history=self.history[-8:])
+                if reply is not None and NEED_WEB in reply and self.mode == "local" and self.local_web:
+                    reply = self._local_web(sys_local, question, local_prompt)
+            if reply is not None and NEED_WEB not in reply:
+                self.history += [{"role": "user", "content": local_prompt}, {"role": "assistant", "content": reply}]
+                self.last = time.time()
+                return reply or "Hmm, I couldn't find an answer."
+            if self.mode == "local":
+                if reply and NEED_WEB in reply and len(reply.replace(NEED_WEB, "").strip()) > 25:
+                    return reply.replace(NEED_WEB, "").strip()
+                if reply is None:
+                    return "My local AI isn't answering. Is the local model app (like Ollama or LM Studio) running?"
+                return "I couldn't find that online right now. Try asking another way?"
+        exe = find_claude()
+        if not exe:
+            return ("I can't find Claude Code! Install it with "
+                    "'irm https://claude.ai/install.ps1 | iex', run 'claude' once to sign in, "
+                    "then restart me.")
+        tools = "WebSearch,WebFetch"
+        allowed = tools
+        if image:
+            tools += ",Read"
+            prompt += (f"\n\n(A screenshot of exactly what is on the user's screen right now is saved at: {image}. "
+                       "Read that image, then answer about what it shows - whatever is in it IS their screen.)")
+        cmd = [exe, "-p", prompt, "--output-format", "json",
+               "--tools", tools, "--allowedTools", allowed] + self._lean(exe, system + "\n" + self.extra, self.effort)
+        if image and self._supports(exe, "--restricted"):
+            cmd += ["--restricted"]      # reading is limited to the folder with the screenshot
+        # keep a short conversation going so follow-ups work (10 min window)
+        if self.session and time.time() - self.last < 600 and not fresh:
+            cmd += ["--resume", self.session]
+        try:
+            out, err_text = self._run_cancellable(cmd, (stdin_text or "")[:20000], 180)
+        except Cancelled:
+            return None
+        except subprocess.TimeoutExpired:
+            return "That took too long, sorry! Try asking again?"
+        except OSError as e:
+            return f"I couldn't start Claude Code ({e})."
+        try:
+            data = json.loads(out)
+            self._count(data)
+        except json.JSONDecodeError:
+            err = (err_text or out or "").strip().splitlines()
+            msg = err[-1] if err else "unknown error"
+            if "login" in msg.lower() or "auth" in msg.lower():
+                return "I'm not signed in! Run 'claude' in a terminal once and log in."
+            log.error("Claude Code problem: %s", msg[:500])
+            return f"Claude Code had a problem: {msg[:150]}"
+        if data.get("is_error"):
+            res = str(data.get("result", ""))
+            log.error("Claude error: %s", res[:500])
+            if "limit" in res.lower():
+                return "We've hit your Claude usage limit for now. Let's try again later!"
+            return f"Hmm, something went wrong: {res[:150]}"
+        self.session = data.get("session_id") or self.session
+        self.last = time.time()
+        return (data.get("result") or "").strip() or "Hmm, I couldn't find an answer."
