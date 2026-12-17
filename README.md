@@ -1,8 +1,8 @@
 # Chibi AI Desktop Companion
 
-**chibi-ai-desktop-companion** · A chibi character that lives on your Windows desktop: chats with Claude or a local AI, helps around your PC, and lets you make your own characters.
+**chibi-ai-desktop-companion** · A chibi character that lives on your Windows or Linux desktop: chats with Claude or a local AI, helps around your PC, and lets you make your own characters.
 
-A free desktop companion for Windows: a little animated character that lives on your desktop, walks along the taskbar, reacts to what you do, and helps you around your PC. You can talk to her by typing, by a hotkey or by voice. She answers with Claude (through your own Claude subscription) or with a local AI model that runs on your PC.
+A free desktop companion for Windows and Linux: a little animated character that lives on your desktop, walks along the taskbar, reacts to what you do, and helps you around your PC. You can talk to her by typing, by a hotkey or by voice. She answers with Claude (through your own Claude subscription) or with a local AI model that runs on your PC.
 
 **Source-available, non-commercial.** This project is free and has no ads, donations, subscriptions or paid features. The licence is not chosen yet; see [LICENSE-DECISION.md](LICENSE-DECISION.md). Until a licence is adopted, no rights to the code are granted beyond viewing it on GitHub.
 
@@ -23,10 +23,22 @@ A free desktop companion for Windows: a little animated character that lives on 
 | Extras | Daily streak and stickers, evening summary, sticky notes, paper plane, Steam awareness, Telegram phone link | `IMPLEMENTED` |
 | Languages | Interface in English, Spanish, French, German, Italian, Portuguese, Russian, Japanese, Korean, Chinese | `IMPLEMENTED` |
 | Installer | Windows installer (no Python needed), first-run setup | `IMPLEMENTED` |
+| Linux | Same app on X11 desktops (and XWayland), packaged as an AppImage; a few Windows-only features are off — see [docs/LINUX.md](docs/LINUX.md) | `EXPERIMENTAL` |
 
 Default character packs: **Fubuki** and **Suisei** (fan packs, see [character-packs/](character-packs/README.md)). **Korone** is `PLANNED`. If no pack is installed, the app draws its own simple original character, so it always works.
 
-## Running from source
+## Linux
+
+Download the `.AppImage` from the [Releases](../../releases) page (or the latest build under *Actions*), then:
+
+```bash
+chmod +x ChibiAIDesktopCompanion-*-x86_64.AppImage
+./ChibiAIDesktopCompanion-*-x86_64.AppImage
+```
+
+Works best on an X11 session. What works, what doesn't, and running from source: [docs/LINUX.md](docs/LINUX.md).
+
+## Running from source (Windows)
 
 Requirements: Windows 10/11, Python 3.12+.
 
@@ -52,7 +64,8 @@ python packaging\build.py
 ```text
 app/                 the application (Python + tkinter)
   lang/              interface translations
-  packaging/         installer build and translation tools
+  linuxport/         Linux support (answers the app's Windows calls with X11 / Linux tools)
+  packaging/         installer build and translation tools; packaging/linux/ builds the AppImage
 character-packs/     default character packs (data only: PNG + JSON)
 docs/                architecture, privacy, technical decisions, release readiness
 legal/               licence/rights review notes and registers

@@ -40,7 +40,8 @@ def find_claude():
     exe = shutil.which("claude")
     if exe:
         return exe
-    for p in (r"~\.local\bin\claude.exe", r"~\AppData\Roaming\npm\claude.cmd"):
+    for p in (r"~\.local\bin\claude.exe", r"~\AppData\Roaming\npm\claude.cmd", "~/.local/bin/claude",
+              "~/.claude/local/claude", "~/.npm-global/bin/claude"):
         p = os.path.expanduser(p)
         if os.path.exists(p):
             return p
@@ -365,8 +366,9 @@ class Brain:
                 return "I couldn't find that online right now. Try asking another way?"
         exe = find_claude()
         if not exe:
-            return ("I can't find Claude Code! Install it with "
-                    "'irm https://claude.ai/install.ps1 | iex', run 'claude' once to sign in, "
+            how = ("'irm https://claude.ai/install.ps1 | iex'" if os.name == "nt"
+                   else "'curl -fsSL https://claude.ai/install.sh | bash'")
+            return (f"I can't find Claude Code! Install it with {how}, run 'claude' once to sign in, "
                     "then restart me.")
         tools = "WebSearch,WebFetch"
         allowed = tools

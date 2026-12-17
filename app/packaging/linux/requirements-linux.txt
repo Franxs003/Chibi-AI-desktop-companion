@@ -1,0 +1,9 @@
+pillow
+numpy
+python-xlib
+pynput
+pystray
+sounddevice
+vosk
+faster-whisper
+edge-tts

@@ -23,11 +23,39 @@ BG, FG, ACCENT = "#fffaf5", "#3a2a22", "#c15f3c"
 RENAMED_LNK = os.path.join(_STARTUP, "Desktop Companion.lnk")     # the app's earlier name
 
 
+LINUX_AUTOSTART = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
+                               "autostart", storage.APP_ID + ".desktop")
+
+
 def autostart_enabled():
+    if sys.platform != "win32":
+        return os.path.exists(LINUX_AUTOSTART)
     return any(os.path.exists(p) for p in (STARTUP_LNK, OLD_LNK, RENAMED_LNK))
 
 
+def linux_desktop_entry(path, autostart=False):
+    """A freedesktop .desktop file that starts the app (menus, login autostart)."""
+    import shlex
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    icon = os.path.join(HERE, "app.png")
+    lines = ["[Desktop Entry]", "Type=Application", f"Name={APP_NAME}",
+             "Comment=A chibi AI companion for your desktop",
+             "Exec=" + " ".join(shlex.quote(a) for a in storage.launch_command()),
+             f"Icon={icon if os.path.exists(icon) else 'face-smile'}", "Terminal=false",
+             "Categories=Utility;"]
+    if autostart:
+        lines.append("X-GNOME-Autostart-enabled=true")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+
+
 def set_autostart(on):
+    if sys.platform != "win32":
+        if os.path.exists(LINUX_AUTOSTART):
+            os.remove(LINUX_AUTOSTART)
+        if on:
+            linux_desktop_entry(LINUX_AUTOSTART, autostart=True)
+        return
     for p in (STARTUP_LNK, OLD_LNK, RENAMED_LNK):
         if os.path.exists(p):
             os.remove(p)

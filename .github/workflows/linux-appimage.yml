@@ -1,0 +1,67 @@
+# Builds the Linux AppImage on GitHub's own Ubuntu machines.
+# - Every push to main and every pull request: build it and keep it as a downloadable artifact.
+# - Pushing a tag like v1.0.0: also attach the AppImage to that GitHub release.
+name: Linux AppImage
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  appimage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-tk python3-dev build-essential \
+            libportaudio2 xvfb openbox x11-utils xterm fonts-dejavu-core
+
+      - name: Python packages
+        run: |
+          python3 -m venv venv
+          venv/bin/pip install -r app/packaging/linux/requirements-linux.txt pyinstaller
+
+      - name: Linux checks (virtual desktop)
+        run: |
+          Xvfb :99 -screen 0 1600x900x24 & sleep 1
+          DISPLAY=:99 openbox & sleep 1
+          export DISPLAY=:99 COMPANION_DATA=$RUNNER_TEMP/data
+          mkdir -p $COMPANION_DATA
+          echo '{"character":"fubuki","name":"CI","vosk_model":""}' > $COMPANION_DATA/config.json
+          sed -i 's#/app#'"$PWD"'/app#g' app/packaging/linux/feature_test.py
+          cd app
+          ../venv/bin/python nova.py --selftest
+          timeout 60 ../venv/bin/python packaging/linux/feature_test.py
+
+      - name: Offline wake-word model
+        run: |
+          mkdir -p app/models && cd app/models
+          curl -fsSLO https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+          unzip -q vosk-model-small-en-us-0.15.zip && rm vosk-model-small-en-us-0.15.zip
+
+      - name: Build AppImage
+        run: |
+          sudo apt-get install -y --no-install-recommends libfuse2t64 || true
+          cd app && ../venv/bin/python packaging/linux/build_appimage.py ../dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-appimage
+          path: dist/*.AppImage
+
+      - name: Attach to the release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "See CHANGELOG.md"
+          gh release upload "$GITHUB_REF_NAME" dist/*.AppImage --clobber

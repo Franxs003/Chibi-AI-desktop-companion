@@ -19,6 +19,8 @@ FROZEN = bool(getattr(sys, "frozen", False))
 HERE = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable)) if FROZEN else os.path.dirname(os.path.abspath(__file__))
 if os.environ.get("COMPANION_DATA"):     # tests point this somewhere else
     DATA = os.environ["COMPANION_DATA"]
+elif FROZEN and sys.platform != "win32":           # Linux AppImage: ~/.local/share/<APP_ID>
+    DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), APP_ID)
 elif FROZEN:
     DATA = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), APP_ID)
 else:
@@ -43,6 +45,8 @@ def first_run():
 
 def launch_command(*args):
     """How to start the app again (restart, autostart, shortcuts)."""
+    if os.environ.get("APPIMAGE"):                    # Linux AppImage: the .AppImage file itself
+        return [os.environ["APPIMAGE"], *args]
     if FROZEN:
         return [sys.executable, *args]
     pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")

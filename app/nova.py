@@ -3,6 +3,10 @@
 Left-click her or press the hotkey to ask something. Drag her around.
 Double-click to pat. Right-click for the menu (Game mode, Quit).
 """
+import sys
+if sys.platform != "win32":          # Linux: answer the Windows calls below with X11 / Linux tools
+    import linuxport
+    linuxport.install()
 import ctypes
 import ctypes.wintypes as wt
 import datetime
@@ -151,13 +155,18 @@ class Nova:
             self._layered = layered
             self.root.geometry(f"{W}x{H}+0+0")
             self.hwnd = layered.make_layered(self.root)
-            try:
-                self.font = ImageFont.truetype("segoeui.ttf", 15)
-                self.font_big = ImageFont.truetype("seguisym.ttf", 22)
-                self.font_emoji = ImageFont.truetype("seguiemj.ttf", 15)
-                self.font_small = ImageFont.truetype("segoeui.ttf", 11)
-            except OSError:
-                self.font = self.font_big = self.font_emoji = self.font_small = ImageFont.load_default()
+            def font(names, size):
+                for n in names:
+                    try:
+                        return ImageFont.truetype(n, size)
+                    except OSError:
+                        pass
+                return ImageFont.load_default(size)
+            text = ("segoeui.ttf", "DejaVuSans.ttf", "NotoSans-Regular.ttf", "LiberationSans-Regular.ttf")
+            self.font = font(text, 15)
+            self.font_big = font(("seguisym.ttf", "DejaVuSans.ttf") + text, 22)
+            self.font_emoji = font(("seguiemj.ttf", "DejaVuSans.ttf") + text, 15)
+            self.font_small = font(text, 11)
 
         self.perch = None
         l, t, r, b = work_area()
@@ -2118,8 +2127,11 @@ class Nova:
         cmd = pc.project_command(folder)
         if not cmd:
             return self.say("I can't find a program to run there (no main method or main.py)~", 5)
-        subprocess.Popen(["powershell", "-NoProfile", "-Command", pc.terminal_command(folder, cmd)],
-                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if sys.platform == "win32":
+            subprocess.Popen(["powershell", "-NoProfile", "-Command", pc.terminal_command(folder, cmd)],
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        else:
+            subprocess.Popen(pc.terminal_command(folder, cmd), cwd=folder)
         self.say("Running it in a new window! 🏃", 4)
 
     # typing

@@ -26,7 +26,9 @@ ALIASES = {"vs code": "code", "vscode": "code", "visual studio code": "code", "v
            "terminal": "windowsterminal", "spotify": "spotify", "discord": "discord", "steam": "steamwebhelper",
            "obs": "obs64", "notepad": "notepad", "task manager": "taskmgr"}
 TERMINALS = {"cmd.exe", "powershell.exe", "pwsh.exe", "windowsterminal.exe", "conhost.exe", "openconsole.exe",
-             "wt.exe", "bash.exe", "wsl.exe", "mintty.exe", "putty.exe", "alacritty.exe", "wezterm-gui.exe"}
+             "wt.exe", "bash.exe", "wsl.exe", "mintty.exe", "putty.exe", "alacritty.exe", "wezterm-gui.exe",
+             "gnome-terminal-server", "konsole", "xterm", "alacritty", "kitty", "xfce4-terminal", "tilix",
+             "wezterm-gui", "foot", "terminator", "ptyxis"}
 
 
 # ---------- windows ----------
@@ -264,6 +266,18 @@ def memory():
 
 
 def disks():
+    if os.name != "nt":
+        import shutil
+        out, seen = [], set()
+        for d in ("/", os.path.expanduser("~")):
+            try:
+                u = shutil.disk_usage(d)
+            except OSError:
+                continue
+            if (u.total, u.free) not in seen:
+                seen.add((u.total, u.free))
+                out.append(("~" if d != "/" else "/", u.free / 2 ** 30, u.total / 2 ** 30))
+        return out
     out, mask = [], kernel32.GetLogicalDrives()
     for i in range(26):
         if mask & (1 << i):
@@ -287,6 +301,17 @@ def gpu():
 
 
 def top_processes(n=4):
+    if os.name != "nt":
+        try:
+            r = subprocess.run(["ps", "-eo", "comm=,rss="], capture_output=True, text=True, timeout=10)
+            sums = {}
+            for line in r.stdout.splitlines():
+                name, _, rss = line.strip().rpartition(" ")
+                if rss.isdigit():
+                    sums[name.strip()] = sums.get(name.strip(), 0) + int(rss) * 1024
+            return sorted(((k, v / 2 ** 30) for k, v in sums.items()), key=lambda x: -x[1])[:n]
+        except Exception:
+            return []
     ps = ("Get-Process | Group-Object ProcessName | ForEach-Object { '{0}|{1}' -f $_.Name, "
           "(($_.Group | Measure-Object WorkingSet64 -Sum).Sum) } ")
     try:
@@ -345,6 +370,10 @@ class _INPUT(ctypes.Structure):
 def type_text(text):
     """Types text into whatever window has focus. Never presses Enter."""
     text = re.sub(r"[\r\n]+", " ", text)
+    if os.name != "nt":
+        from pynput.keyboard import Controller
+        Controller().type(text)
+        return
     events = []
     for ch in text:
         for unit in [int.from_bytes(ch.encode("utf-16-le")[i:i + 2], "little") for i in range(0, len(ch.encode("utf-16-le")), 2)]:
@@ -354,6 +383,11 @@ def type_text(text):
     for i in range(0, len(events), 40):         # in small bursts so apps keep up
         user32.SendInput(min(40, len(events) - i), ctypes.byref(arr, i * ctypes.sizeof(_INPUT)), ctypes.sizeof(_INPUT))
         time.sleep(0.01)
+
+
+def _sh(s):
+    import shlex
+    return shlex.quote(s)
 
 
 # ---------- running a project ----------
@@ -388,7 +422,17 @@ def project_command(folder):
 
 
 def terminal_command(folder, inner):
-    """Opens a visible PowerShell window in the folder running `inner` (you can type into the program)."""
+    """Opens a visible PowerShell window in the folder running `inner` (you can type into the program).
+    On Linux: the argument list for a terminal window running `inner` in bash."""
+    if os.name != "nt":
+        import shutil
+        inner = inner.replace("python '", "python3 '")
+        script = f"cd {_sh(folder)} && {inner}; exec bash"
+        for term, flag in (("x-terminal-emulator", "-e"), ("gnome-terminal", "--"), ("konsole", "-e"),
+                           ("xfce4-terminal", "-x"), ("xterm", "-e")):
+            if shutil.which(term):
+                return [term, flag, "bash", "-c", script]
+        return ["bash", "-c", script]
     q = inner.replace("'", "''")
     f = folder.replace("'", "''")
     return (f"Start-Process powershell -WorkingDirectory '{f}' -ArgumentList '-NoExit','-Command','{q}'")

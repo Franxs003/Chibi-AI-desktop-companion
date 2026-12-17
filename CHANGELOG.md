@@ -9,3 +9,5 @@
 - PC help: apps, timers, reminders, notes, media, windows, files, PC health, clipboard history, sound output, typing into apps.
 - Screen look and optional game-watching reactions; coding mode; study quizzes and flashcards; streaks, stickers, sticky notes, toys; Steam awareness; Telegram phone link.
 - Interface in 10 languages; Windows installer with first-run setup.
+- Linux (experimental): runs on X11 desktops and XWayland, AppImage built by GitHub Actions.
+- Steam: "install <game> on Steam" installs a game you own and accepts Steam's install prompts.

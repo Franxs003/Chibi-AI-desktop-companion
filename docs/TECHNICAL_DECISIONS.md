@@ -15,4 +15,5 @@ Decisions already made in the working application, with the reasons.
 | Voice output | edge-tts (Microsoft neural voices) | High quality, many languages. | Online service; off by default. |
 | Translations | English source strings, `lang/<code>.json`, applied automatically to all Tk widgets | One dictionary per language; code stays readable. | Text built at runtime (with names) stays English. |
 | Packaging | PyInstaller (one folder) + Inno Setup | No Python needed by users; per-user install without admin rights. | ~300 MB installed. |
+| Linux | A compatibility layer (`linuxport/`) answers the app's Windows calls with X11 / Linux tools; AppImage packaging | One code base, Windows behaviour untouched, fast to port. | Windows-shaped internals; Wayland limits window features. |
 | User data | `%LOCALAPPDATA%\ChibiAIDesktopCompanion` when installed; next to the code when run from source | Updates never touch user data. | |

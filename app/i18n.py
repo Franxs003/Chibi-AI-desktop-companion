@@ -5,6 +5,7 @@ Add or refresh a language:  python packaging\\translate.py fr
 """
 import json
 import os
+import sys
 import tkinter as tk
 from tkinter import messagebox, ttk
 
@@ -28,7 +29,11 @@ def system_language():
     try:
         import ctypes
         import locale
-        code = locale.windows_locale.get(ctypes.windll.kernel32.GetUserDefaultUILanguage(), "en")
+        if sys.platform != "win32":
+            code = (os.environ.get("LANGUAGE") or os.environ.get("LC_ALL") or os.environ.get("LANG") or "en")
+            code = code.split(":")[0].split(".")[0]
+        else:
+            code = locale.windows_locale.get(ctypes.windll.kernel32.GetUserDefaultUILanguage(), "en")
         return code.split("_")[0] if code.split("_")[0] in LANGUAGES else "en"
     except Exception:
         return "en"

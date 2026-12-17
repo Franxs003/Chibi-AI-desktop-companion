@@ -27,7 +27,7 @@ DIALOG_WORDS = re.compile(r"install|eula|licen[cs]e|agreement|acuerdo|contrato|a
 def steam_path():
     try:
         k = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam")
-        return winreg.QueryValueEx(k, "SteamPath")[0].replace("/", "\\")
+        return os.path.normpath(winreg.QueryValueEx(k, "SteamPath")[0])
     except OSError:
         return ""
 

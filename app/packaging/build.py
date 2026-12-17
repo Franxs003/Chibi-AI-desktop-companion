@@ -37,7 +37,11 @@ def neutral_icon():
 
 
 def pyinstaller(characters):
-    data = [("default_config.json", "."), ("branding.py", "."), (VOSK, VOSK), ("lang", "lang")]
+    data = [("default_config.json", "."), ("branding.py", "."), ("lang", "lang")]
+    if os.path.isdir(os.path.join(SRC, VOSK)):                  # offline wake-word model (not in the repository)
+        data.append((VOSK, VOSK))
+    else:
+        print(f"{VOSK} not found - the build will have no wake word until the model is added")
     for c in characters:
         here = os.path.join("characters", c)
         if not os.path.isdir(os.path.join(SRC, here)):          # source repository layout

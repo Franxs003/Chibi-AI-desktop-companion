@@ -1,6 +1,7 @@
 """The welcome screen a new user sees once: Claude Code, a character, the basics and privacy choices."""
 import json
 import os
+import sys
 import subprocess
 import tkinter as tk
 from tkinter import ttk
@@ -83,7 +84,12 @@ def run(parent=None):
     btns.pack(anchor="w", pady=(6, 0))
 
     def show_terminal(cmd):
-        subprocess.Popen(["powershell", "-NoExit", "-Command", cmd], creationflags=subprocess.CREATE_NEW_CONSOLE)
+        if sys.platform == "win32":
+            subprocess.Popen(["powershell", "-NoExit", "-Command", cmd], creationflags=subprocess.CREATE_NEW_CONSOLE)
+        else:
+            import pc
+            cmd = cmd.replace("irm https://claude.ai/install.ps1 | iex", "curl -fsSL https://claude.ai/install.sh | bash")
+            subprocess.Popen(pc.terminal_command(os.path.expanduser("~"), cmd.replace(";", " &&")))
 
     def refresh():
         s = claude_status()

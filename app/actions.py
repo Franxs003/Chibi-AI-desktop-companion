@@ -27,6 +27,13 @@ DEFAULT_APPS = {
     "task manager": "taskmgr.exe",
 }
 
+if os.name != "nt":          # Linux: everyday apps by their usual commands / links
+    DEFAULT_APPS = {"steam": "steam://open/main", "discord": ["discord"], "spotify": "spotify:",
+                    "browser": "https://www.google.com", "file explorer": os.path.expanduser("~"),
+                    "files": os.path.expanduser("~"), "terminal": ["x-terminal-emulator"],
+                    "calculator": ["gnome-calculator"], "settings": ["gnome-control-center"],
+                    "task manager": ["gnome-system-monitor"], "text editor": ["gnome-text-editor"]}
+
 NOTES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "notes.txt")
 
 PROC_NAMES = {"chrome": "chrome", "google chrome": "chrome", "edge": "msedge", "firefox": "firefox",
@@ -531,6 +538,9 @@ def execute(action, apps, schedule_timer):
                 return None
             if proc.lower() in ("explorer", "python", "pythonw", "csrss", "winlogon", "dwm", "svchost"):
                 return "I'd better not close that one, it's part of Windows (or me)!"
+            if os.name != "nt":                      # Linux: ask it to close (SIGTERM), like closing the window
+                r = subprocess.run(["pkill", "-x", proc], capture_output=True, text=True, timeout=20)
+                return f"I couldn't find {name} running." if r.returncode else f"Closing {name.title()}!"
             ps = (f"$p = Get-Process -Name '{proc}' -ErrorAction SilentlyContinue; "
                   "if ($p) { $p | ForEach-Object { [void]$_.CloseMainWindow() }; 'ok' } else { 'none' }")
             r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True,
@@ -541,10 +551,15 @@ def execute(action, apps, schedule_timer):
         if kind == "power":
             what = action.get("what")
             if what == "cancel":
-                subprocess.run(["shutdown", "/a"], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                subprocess.run(["shutdown", "/a"] if os.name == "nt" else ["shutdown", "-c"],
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                 return "Shutdown cancelled!"
-            cmd = {"shutdown": "shutdown /s /t 30", "restart": "shutdown /r /t 30",
-                   "sleep": "rundll32.exe powrprof.dll,SetSuspendState 0,1,0"}.get(what)
+            if os.name == "nt":
+                cmd = {"shutdown": "shutdown /s /t 30", "restart": "shutdown /r /t 30",
+                       "sleep": "rundll32.exe powrprof.dll,SetSuspendState 0,1,0"}.get(what)
+            else:
+                cmd = {"shutdown": "shutdown -h +1", "restart": "shutdown -r +1",
+                       "sleep": "systemctl suspend"}.get(what)
             if cmd:
                 why = {"sleep": "put your PC to sleep"}.get(what, f"{what} in 30 s - say 'cancel shutdown' to stop")
                 return ("approve", cmd, why)
@@ -554,8 +569,9 @@ def execute(action, apps, schedule_timer):
 
 
 def run_command(cmd):
+    shell = ["powershell", "-NoProfile", "-Command"] if os.name == "nt" else ["bash", "-c"]
     try:
-        r = subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True,
+        r = subprocess.run(shell + [cmd], capture_output=True,
                            text=True, timeout=60,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except subprocess.TimeoutExpired:
@@ -569,3 +585,8 @@ def run_command(cmd):
     if len(out) > 180 or "\n" in out:
         return "Done! The output is in the window.\n```text\n" + out[:20000].replace("```", "~~~") + "\n```"
     return "Done!" + (" " + out if out else "")
+
+
+if os.name != "nt":          # Linux: commands run in bash, not PowerShell
+    ACTION_HELP = ACTION_HELP.replace("PowerShell", "bash")
+    LINUX_HELP = True

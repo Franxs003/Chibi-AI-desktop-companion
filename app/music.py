@@ -5,6 +5,7 @@ A small hidden PowerShell process reports changes; it closes by itself if the ap
 import base64
 import json
 import os
+import re
 import subprocess
 import threading
 
@@ -43,6 +44,18 @@ class Music:
         self.proc = None
 
     def start(self):
+        if os.name != "nt":                      # Linux: playerctl follows the active media player (MPRIS)
+            fmt = '{"title":"{{markup_escape(title)}}","artist":"{{markup_escape(artist)}}",' \
+                  '"playing":{{lc(status)}},"app":"{{playerName}}"}'
+            try:
+                self.proc = subprocess.Popen(["playerctl", "--follow", "metadata", "--format", fmt],
+                                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                             stdin=subprocess.DEVNULL)
+            except OSError as e:
+                log.warning("Music awareness needs playerctl: %s", e)
+                return
+            threading.Thread(target=self._read, daemon=True, name="music").start()
+            return
         code = base64.b64encode(SCRIPT.replace("PARENT_PID", str(os.getpid())).encode("utf-16-le")).decode()
         try:
             self.proc = subprocess.Popen(
@@ -56,8 +69,10 @@ class Music:
 
     def _read(self):
         for raw in self.proc.stdout:
+            line = raw.decode("utf-8-sig").replace('"playing":playing', '"playing":true')
+            line = re.sub(r'"playing":(paused|stopped|)\b', '"playing":false', line)
             try:
-                new = json.loads(raw.decode("utf-8-sig"))
+                new = json.loads(line)
             except ValueError:
                 continue
             changed = new.get("playing") and new.get("title") and new["title"] != self.now.get("title")

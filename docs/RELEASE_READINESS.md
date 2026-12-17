@@ -14,6 +14,15 @@ Open items before a public release. None of these blocks development or removes 
 | L6 | Third-party library licences | `IN PROGRESS` | Inventory in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). The installer bundles LGPL-3.0 libraries (pynput, pystray, edge-tts): ship their licence texts and keep them replaceable (they are separate files inside the install folder). |
 | L7 | Final app name | `DONE` | Repository `chibi-ai-desktop-companion`, app name "Chibi AI Desktop Companion" (set in `app/branding.py`). |
 
+## Linux
+
+| # | Item | Status | Notes |
+|---|---|---|---|
+| X1 | Test the AppImage on real desktops | `OPEN` | Tested only on a virtual X11 desktop (Ubuntu 24.04 + Openbox) and in CI. Try Ubuntu GNOME (X11 and Wayland), KDE, Mint. |
+| X2 | Soft edges on Linux | `OPEN` | Shaped windows give hard edges; a compositor-based (ARGB) window would look like Windows. |
+| X3 | Clipboard history on Linux | `OPEN` | Not implemented yet. |
+| X4 | Wayland-native mode | `OPEN` | Under Wayland, window features need XWayland and still can't see other windows. |
+
 ## Privacy and security
 
 | # | Item | Status | Notes |
