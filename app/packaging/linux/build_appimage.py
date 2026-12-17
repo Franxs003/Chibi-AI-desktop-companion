@@ -23,7 +23,7 @@ import build  # noqa: E402  (the Windows build script: icon, PyInstaller setting
 
 TOOL_URL = "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
 LINUX_MODULES = ("linuxport", "linuxport.win32", "linuxport.x11", "linuxport.layered", "linuxport.volume",
-                 "linuxport.winreg_vdf", "Xlib", "steamctl")
+                 "linuxport.winreg_vdf", "Xlib", "steamctl", "PIL.ImageTk", "PIL._tkinter_finder")
 
 
 def appimagetool(work):

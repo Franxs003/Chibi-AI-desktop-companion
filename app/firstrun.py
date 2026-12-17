@@ -163,7 +163,7 @@ def run(parent=None):
                              "ask goes to Claude)", variable=listen, bg=BG).pack(anchor="w")
     tk.Checkbutton(box, text="Watch my screen while I play and react (sends a screenshot to Claude now and then; "
                              "never saved)", variable=watch, bg=BG).pack(anchor="w")
-    tk.Checkbutton(box, text="Start when Windows starts", variable=start, bg=BG).pack(anchor="w")
+    tk.Checkbutton(box, text="Start when Windows starts" if sys.platform == "win32" else "Start when I log in", variable=start, bg=BG).pack(anchor="w")
     tk.Label(box, text="Anything that runs a program, closes apps or changes your PC always asks you first.",
              bg=BG, fg=MUTED).pack(anchor="w", pady=(4, 0))
 

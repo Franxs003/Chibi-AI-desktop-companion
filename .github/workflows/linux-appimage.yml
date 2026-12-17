@@ -23,7 +23,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends python3-tk python3-dev build-essential \
-            libportaudio2 xvfb openbox x11-utils xterm fonts-dejavu-core
+            libportaudio2 xvfb openbox x11-utils xterm file fonts-dejavu-core
 
       - name: Python packages
         run: |
@@ -51,6 +51,7 @@ jobs:
       - name: Build AppImage
         run: |
           sudo apt-get install -y --no-install-recommends libfuse2t64 || true
+          export DISPLAY=:99
           cd app && ../venv/bin/python packaging/linux/build_appimage.py ../dist
 
       - uses: actions/upload-artifact@v4

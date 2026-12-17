@@ -20,12 +20,13 @@ echo "== selftest"
 python3 nova.py --selftest 2>&1 | tail -5
 echo "== run"
 timeout 25 python3 nova.py > /out/run.log 2>&1 &
+APP_PID=$!
 sleep 10
 import -window root /out/desktop1.png
 sleep 10
 import -window root /out/desktop2.png
 wmctrl -l > /out/windows.txt 2>&1
-wait
+wait $APP_PID
 echo "== log tail"
 tail -25 /out/run.log
 tail -25 /data/companion.log 2>/dev/null

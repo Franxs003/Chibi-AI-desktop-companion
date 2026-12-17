@@ -152,7 +152,7 @@ def open_settings(app):
     row(t, 4, "Daily briefing", "daily_briefing", cfg.get("daily_briefing", True), "check")
     row(t, 5, "Hide in fullscreen games", "hide_in_fullscreen", cfg.get("hide_in_fullscreen", False), "check")
     row(t, 6, "Sleep after (seconds idle)", "sleep_after_seconds", cfg.get("sleep_after_seconds", 300))
-    row(t, 7, "Start with Windows", "_autostart", autostart_enabled(), "check")
+    row(t, 7, "Start with Windows" if sys.platform == "win32" else "Start when I log in", "_autostart", autostart_enabled(), "check")
     row(t, 8, "Smart comments (Claude)", "smart_comments", cfg.get("smart_comments", True), "check")
     row(t, 9, "...at most every (minutes)", "smart_comment_minutes", cfg.get("smart_comment_minutes", 20))
 

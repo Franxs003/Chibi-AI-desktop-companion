@@ -6,7 +6,8 @@ Status: `EXPERIMENTAL`. Tested on Ubuntu 24.04 with an X11 desktop (in a virtual
 
 1. Download `ChibiAIDesktopCompanion-<version>-x86_64.AppImage` from Releases.
 2. `chmod +x ChibiAIDesktopCompanion-*.AppImage` and run it (or double-click it in your file manager).
-3. If it says FUSE is missing: `sudo apt install libfuse2t64` (Ubuntu 24.04+) or `libfuse2` (older), or run it with `--appimage-extract-and-run`.
+3. For the microphone and voice: `sudo apt install libportaudio2` (most desktops already have it; the AppImage uses your system's audio library).
+4. If it says FUSE is missing: `sudo apt install libfuse2t64` (Ubuntu 24.04+) or `libfuse2` (older), or run it with `--appimage-extract-and-run`.
 
 Your settings and characters are kept in `~/.local/share/ChibiAIDesktopCompanion/`. Settings → "Start with my computer" adds `~/.config/autostart/ChibiAIDesktopCompanion.desktop`.
 
