@@ -144,6 +144,39 @@ def about_screen(t):
 MONITOR = r"(first|second|third|other|left|right|main|primary|1|2|3)"
 
 
+CHAT_APPS = ("discord", "whatsapp", "telegram", "slack", "teams", "messenger", "signal", "notepad", "word", "steam")
+KNOWN_APPS = ()          # filled from the app list by quick_parse
+
+
+def _hearing_fixes(t):
+    """What speech recognition often writes for app names."""
+    t = re.sub(r"\b(this|dis) ?cord\b|\bdiscords?\b|\bdiscourse\b|\bdiscard\b|\bdisk ?cord\b", "discord", t)
+    t = re.sub(r"\bspot ?ify\b|\bspot if i\b", "spotify", t)
+    t = re.sub(r"\bwhats ?app\b|\bwhat sap\b", "whatsapp", t)
+    return t
+
+
+def _said_message(text, plain):
+    """The message as you said it (capitals, punctuation, emoji kept) - the command parser only sees a
+    lowercased copy without punctuation. Falls back to that copy."""
+    keep = [(i, ch.lower()) for i, ch in enumerate(text) if re.match(r"[\w\s.:/-]", ch)]   # same cleaning as quick_parse
+    norm = "".join(c for _, c in keep)
+    at = norm.rfind(plain.strip()) if plain.strip() else -1
+    if at < 0:
+        return plain
+    a, b = keep[at][0], keep[at + len(plain.strip()) - 1][0] + 1
+    while a > 0 and text[a - 1] in "\"'¡¿«“‘(":           # opening quote / ¡
+        a -= 1
+    if re.match(r"^[\W_]*$", text[b:]):                       # closing punctuation, quotes, emoji
+        b = len(text)
+    out = text[a:b].strip()
+    if out[:1] in "\"“" and not re.search("[\"”]", out[1:]):
+        out = out[1:]                                         # 'type "hi" on discord': the quote that opened it
+    if out[:1] in "\"“" and re.match(r"^[\"“](.*)[\"”][.!]?$", out):
+        out = re.match(r"^[\"“](.*)[\"”][.!]?$", out).group(1)
+    return out.strip()
+
+
 def _quick_jarvis(t):
     """PC control, files, study, toys (the app carries these out)."""
     if re.match(r"^(start |keep )?(watching|watch) (my |the )?(screen|game|games|me play)( with me)?$|"
@@ -203,6 +236,13 @@ def _quick_jarvis(t):
     if re.match(r"^(how(s| is) my (pc|computer|laptop)( doing)?|(pc|computer|system) (health|status|report|check)|"
                 r"check (on )?(my )?(pc|computer)( health)?|is my (pc|computer) (ok|okay|alright))$", t):
         return {"type": "pc_health"}
+    # "type on discord, hey guys" / "send on discord: gg" / "escribe en discord hola" (app first, then the message)
+    m = re.match(r"^(type|write|send|post|say|escribe|manda|envia)(?: a message| this| un mensaje)? (?:on|in|into|to|en|por) "
+                 r"(?:the |my |el )?(" + "|".join(map(re.escape, sorted(set(CHAT_APPS) | {k for k in KNOWN_APPS}, key=len,
+                                                                       reverse=True))) + r")(?: chat| app)?[:,]? (.+)$", t)
+    if m and len(m.group(3)) > 1:
+        return {"type": "type_text", "text": m.group(3), "app": m.group(2),
+                "send": m.group(1) in ("send", "post", "manda", "envia")}
     m = re.match(r"^(type and send|send)(?: this| a message)?[:,]? (.+?) (?:on|in|to|into) (?:the |my )?([\w .-]+?)"
                  r"(?: chat| app| window)?$", t)
     if m:
@@ -426,8 +466,14 @@ def quick_parse(text, apps, routines=None):
     for name in routines or ():
         if re.match(r"^((start|begin|activate|run|turn on) )?(the |my )?" + re.escape(name) + r"( on| go)?$", t):
             return {"type": "routine", "name": name}
+    global KNOWN_APPS
+    KNOWN_APPS = tuple(k for k in apps if re.match(r"^[\w .-]+$", k))
+    if re.match(r"^(open|launch|start|close|quit|type|write|send|post|escribe|manda|abre|go to)\b", t):
+        t = _hearing_fixes(t)
     a = _quick_companion(t)
     if a:
+        if a.get("type") == "type_text":
+            a["text"] = _said_message(text, a["text"])
         return a
     yt = _quick_youtube(t)
     if yt:

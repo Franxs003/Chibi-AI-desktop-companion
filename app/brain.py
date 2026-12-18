@@ -191,6 +191,7 @@ class Brain:
         """Ask the local model. None if it isn't set up or failed (then Claude may take over)."""
         if not self.local:
             return None
+        self.local.free_after = getattr(self, "gaming", False)      # set by the app while a game runs
         try:
             r = self.local.chat(system, (history or []) + [{"role": "user", "content": prompt}], image=image,
                                 max_tokens=max_tokens, timeout=timeout)
@@ -322,7 +323,10 @@ class Brain:
         """Look at a screenshot in the work folder and answer (screen watching). Only reads that folder."""
         system = (f"You are {self.name}, {self.personality}, watching the user play. "
                   + (self.memory_fn() if self.memory_fn else ""))
-        if self.mode != "claude":
+        if self.mode != "claude" and getattr(self, "gaming", False):
+            if self.mode == "local":
+                return None                 # a picture through the local model would eat the game's FPS
+        elif self.mode != "claude":
             m = re.search(r"saved at: (.+?\.(?:png|jpg))", prompt)
             pic = image or (m.group(1) if m else None)
             r = self._local(system, re.sub(r"\(A screenshot.*?Read that image\.\)\n?", "", prompt, flags=re.S),

@@ -30,6 +30,7 @@ class Local:
         self.model = model
         self.key = key
         self.no_think = True        # ask thinking models (qwen3, deepseek-r1...) to answer straight away
+        self.free_after = False     # give the graphics card back after each answer (while gaming)
 
     def _req(self, path, body=None, timeout=120):
         headers = {"Content-Type": "application/json"}
@@ -92,4 +93,21 @@ class Local:
             text = text.split("</think>")[-1]
         u = d.get("usage") or {}
         log.info("Local model %s: %s in / %s out tokens", self.model, u.get("prompt_tokens"), u.get("completion_tokens"))
+        if self.free_after:
+            import threading
+            threading.Thread(target=self.unload, daemon=True, name="free-gpu").start()
         return text.strip()
+
+    def unload(self):
+        """Ollama: take the model out of video memory now (instead of after 5 idle minutes).
+        Other runners don't have this; they're left alone."""
+        root = self.url[:-3]
+        if ":11434" not in root or not self.model:
+            return
+        req = urllib.request.Request(root + "/api/generate", json.dumps({"model": self.model, "keep_alive": 0}).encode(),
+                                     {"Content-Type": "application/json"})
+        try:
+            urllib.request.urlopen(req, timeout=20).read()
+            log.info("Freed the graphics card (%s unloaded for the game)", self.model)
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            log.info("Couldn't unload the local model: %r", e)

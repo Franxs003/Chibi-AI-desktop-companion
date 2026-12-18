@@ -2103,6 +2103,18 @@ class Nova:
         except Exception:
             log.exception("Couldn't save config")
 
+    def gaming_changed(self, in_game):
+        """While a fullscreen game runs, the local model gives the graphics card back right after each answer
+        (an 8 GB card can't hold a game and a 5 GB model at once without the FPS dropping)."""
+        if not self.cfg.get("free_gpu_in_games", True):
+            return
+        for b in {id(x): x for x in (self.brain, getattr(self, "phone_brain", None)) if x}.values():
+            b.gaming = in_game
+            if b.local:
+                b.local.free_after = in_game
+                if in_game:
+                    threading.Thread(target=b.local.unload, daemon=True, name="free-gpu").start()
+
     def later(self, text, secs=None):
         """Show text from a background thread."""
         self.events.put(("say", (text, secs)))
@@ -2198,10 +2210,20 @@ class Nova:
                     self.later("I couldn't get to that window... try clicking it once?", 5)
                     return
                 time.sleep(0.25)
-                pc.type_text(text)
+                if user32.GetForegroundWindow() != ctypes.c_void_p(hwnd).value:
+                    pc.focus(hwnd, 1.5)                  # a game grabbed it back: once more
+                if not pc.paste_text(text, hwnd):
+                    if back:
+                        pc.focus(back, 2)
+                    self.later("Your game took the screen back before I could type, so I stopped - nothing went "
+                               "into your game. Try again, or set the game to borderless windowed~", 7)
+                    return
                 if send:
                     time.sleep(0.15)
-                    pc.press_enter()
+                    if user32.GetForegroundWindow() == ctypes.c_void_p(hwnd).value:
+                        pc.press_enter()
+                    else:
+                        self.later("I typed it, but the window changed before I could press Enter~", 5)
                 if back:
                     time.sleep(0.3)
                     pc.focus(back, 2)
@@ -2630,6 +2652,8 @@ class Nova:
                 self.root.withdraw() if hide else self.root.deiconify()
             if self.bubble and now > self.bubble_until and not self.busy:
                 self.bubble = None
+            if in_game != self.in_game:
+                self.gaming_changed(in_game)
             self.in_game = in_game
             if now > self.next_world:
                 self.next_world = now + 2

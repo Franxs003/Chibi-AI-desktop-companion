@@ -154,7 +154,7 @@ def start_voice(cfg, events, is_paused):
         try:
             from faster_whisper import WhisperModel
             whisper["model"] = WhisperModel(cfg.get("whisper_model", "base"), device="cpu",
-                                            compute_type="int8",
+                                            compute_type="int8", cpu_threads=int(cfg.get("whisper_threads", 4)),
                                             download_root=os.path.join(storage.DATA, "models", "whisper"))
         except Exception as e:
             whisper["failed"] = True
@@ -178,7 +178,8 @@ def start_voice(cfg, events, is_paused):
     def transcribe(samples):
         segs, _ = whisper["model"].transcribe(
             samples, language=lang, beam_size=5, condition_on_previous_text=False,
-            initial_prompt=f"Hey {cfg.get('name', 'there')}. Open Steam, search the web, remind me, translate.")
+            initial_prompt=f"Hey {cfg.get('name', 'there')}. Open Steam, open Discord, type on Discord, play on YouTube, "
+                           f"Spotify, search the web, remind me, translate.")
         return " ".join(s.text.strip() for s in segs if s.no_speech_prob < 0.6).strip()
 
     def vosk_question():

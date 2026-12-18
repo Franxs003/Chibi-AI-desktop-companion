@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Typing into Discord (or any app) pastes the whole message at once, so a game taking the focus back can't split it or get half of it; if the game wins, nothing is typed and she says so. Your clipboard is put back afterwards.
+- "type on Discord, <message>", "send on Discord: <message>", "escribe en Discord ..." work instantly, keep your capitals and punctuation, and understand common mishearings ("this cord" -> Discord).
+- Less FPS loss while gaming with a local model: the model leaves the graphics card right after each answer while a fullscreen game runs (setting `free_gpu_in_games`), and screenshot reactions are skipped in games on the local model (hybrid uses Claude for them). Speech recognition uses at most 4 CPU threads (`whisper_threads`).
 - After picking a YouTube video, her bubble (or your phone) shows its real title and channel: "Now playing: … — WildHater 📺".
 - YouTube knows a song from a video: "play the song X" / "listen to X" picks the official track, "play a X video" / "watch X" skips songs and Shorts and prefers real videos. When you don't say, channels you've watched before (kept only on your PC, in youtube_channels.json) decide.
 - No more terminal windows flashing when a local model wakes up: Ollama is started with a hidden console, and an Ollama left running the old way is restarted quietly while idle.

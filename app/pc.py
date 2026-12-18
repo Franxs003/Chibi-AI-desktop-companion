@@ -385,6 +385,84 @@ def type_text(text):
         time.sleep(0.01)
 
 
+def _clip_setup():
+    k, u = kernel32, user32
+    k.GlobalAlloc.restype, k.GlobalAlloc.argtypes = ctypes.c_void_p, [ctypes.c_uint, ctypes.c_size_t]
+    k.GlobalLock.restype, k.GlobalLock.argtypes = ctypes.c_void_p, [ctypes.c_void_p]
+    k.GlobalUnlock.argtypes = k.GlobalFree.argtypes = [ctypes.c_void_p]
+    u.GetClipboardData.restype, u.GetClipboardData.argtypes = ctypes.c_void_p, [ctypes.c_uint]
+    u.SetClipboardData.restype, u.SetClipboardData.argtypes = ctypes.c_void_p, [ctypes.c_uint, ctypes.c_void_p]
+    u.OpenClipboard.argtypes = [ctypes.c_void_p]
+
+
+def _open_clip():
+    for _ in range(25):
+        if user32.OpenClipboard(None):
+            return True
+        time.sleep(0.03)
+    return False
+
+
+def get_clip_text():
+    """The clipboard's text, or None (empty / not text / busy)."""
+    _clip_setup()
+    if not _open_clip():
+        return None
+    try:
+        h = user32.GetClipboardData(13)                 # CF_UNICODETEXT
+        p = kernel32.GlobalLock(h) if h else None
+        if not p:
+            return None
+        try:
+            return ctypes.wstring_at(p)
+        finally:
+            kernel32.GlobalUnlock(h)
+    finally:
+        user32.CloseClipboard()
+
+
+def set_clip_text(text):
+    _clip_setup()
+    data = (text + "\0").encode("utf-16-le")
+    if not _open_clip():
+        return False
+    try:
+        user32.EmptyClipboard()
+        h = kernel32.GlobalAlloc(0x0002, len(data))     # GMEM_MOVEABLE
+        p = kernel32.GlobalLock(h)
+        ctypes.memmove(p, data, len(data))
+        kernel32.GlobalUnlock(h)
+        if not user32.SetClipboardData(13, h):
+            kernel32.GlobalFree(h)
+            return False
+        return True
+    finally:
+        user32.CloseClipboard()
+
+
+def paste_text(text, hwnd=None):
+    """Puts the whole text in at once (clipboard + Ctrl+V), so a game taking the focus back can't split it
+    or get half of it. Your clipboard is put back afterwards. False (nothing typed) if `hwnd` isn't in front."""
+    text = re.sub(r"[\r\n]+", " ", text)
+    if os.name != "nt":
+        type_text(text)
+        return True
+    want = ctypes.c_void_p(hwnd).value if hwnd else None
+    old = get_clip_text()
+    if not set_clip_text(text):
+        return False
+    try:
+        if want and user32.GetForegroundWindow() != want:
+            return False
+        for vk, up in ((0x11, 0), (0x56, 0), (0x56, 2), (0x11, 2)):      # Ctrl+V
+            user32.keybd_event(vk, 0, up, 0)
+        time.sleep(0.4)                                  # let the app read it before the old text comes back
+        return True
+    finally:
+        if old is not None:
+            set_clip_text(old)
+
+
 def _sh(s):
     import shlex
     return shlex.quote(s)
