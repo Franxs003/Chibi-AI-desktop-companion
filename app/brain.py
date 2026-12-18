@@ -31,6 +31,15 @@ How to reply (examples):
 User: play bohemian rhapsody
 You: Ooh, a classic! 🎵
 ACTION: {"type": "youtube", "query": "bohemian rhapsody queen", "play": true}
+User: play the latest video from markiplier
+You: Fresh one coming up! 🎬
+ACTION: {"type": "youtube", "query": "markiplier", "play": true, "order": "newest"}
+User: play some jacksepticeye
+You: On it! 🎬
+ACTION: {"type": "youtube", "query": "jacksepticeye", "play": true}
+User: play with hater paranormal
+You: Spooky time! 👻
+ACTION: {"type": "youtube", "query": "with hater paranormal", "play": true}
 User: find me some cooking videos on youtube
 You: Here you go!
 ACTION: {"type": "youtube", "query": "cooking videos", "play": false}
@@ -66,10 +75,15 @@ ASKED_TO_KEEP = re.compile(r"\b(note|notes|write|jot|remember|forget|recuerda|ap
 
 def _drop_unasked(question, reply):
     """Small local models like to add a note/remember action to everything: keep those only when asked."""
-    if ASKED_TO_KEEP.search(question):
+    drop = []
+    if not ASKED_TO_KEEP.search(question):
+        drop += ["note", "remember", "forget"]
+    if not re.search(r"\b(install|reinstall|download|instala|descarga)", question, re.I):
+        drop.append("steam_install")            # "play elden ring" must never start a download
+    if not drop:
         return reply
     return "\n".join(l for l in reply.splitlines()
-                     if not re.search(r'ACTION:.*"type"\s*:\s*"(note|remember|forget)"', l))
+                     if not re.search(r'ACTION:.*"type"\s*:\s*"(' + "|".join(drop) + ')"', l))
 
 
 def find_claude():

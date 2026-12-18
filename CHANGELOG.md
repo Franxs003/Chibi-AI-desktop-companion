@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+- YouTube picks the video you mean: matches the channel you name (even misheard, like "with hater" -> WildHater), skips live streams and hour-old uploads, prefers well-watched matches, and understands "latest", "first" and "most popular".
+- "play <something>" goes to YouTube instead of opening Steam; a Steam install only happens when you say install or download.
+- "my name is ..." / "call me ..." is remembered instantly.
+- qwen3:8b passes the command test (34/34) and is marked in the model picker.
+
 ## 1.0.1
 - Sticky notes can be dragged from anywhere on the note, and remember where you leave them.
 - YouTube: "play <song> on YouTube", "put on some lofi music", "search cat videos on YouTube" (also in Spanish) play the best match or show results, without needing the AI.

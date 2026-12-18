@@ -54,7 +54,9 @@ VK = {"play_pause": 0xB3, "next": 0xB0, "previous": 0xB1,
 ACTION_HELP = """
 PC control: end your reply with lines `ACTION: {{json}}` (one per action, one line each). Types (fields):
 open_app(name: {apps}) | open_url(url) | media(key: play_pause/next/previous/volume_up/volume_down/mute)
-youtube(query, play: true = play the best video / false = just show results) - songs, videos, music on YouTube
+youtube(query, play: true = play a video / false = just show results, order: best/newest/oldest/popular) -
+  songs, videos, channels on YouTube. Keep the user's own words in query (channel names too); don't add years
+  or guess titles. "play <something that isn't an app or game they named>" means YouTube.
 timer(seconds,label) | reminder(seconds or at "HH:MM", label) | cancel_reminder(text; ""=all) | lock
 remember(fact) | forget(fact) | note(text) | show_notes | screenshot | look_at_screen
 open_folder(name: downloads/desktop/documents/pictures/music/videos/screenshots)
@@ -63,7 +65,7 @@ routine(name: {routines}) | focus(minutes) | focus_stop | quiet(on) | watch(on: 
 watch_game(game) | unwatch_game(game) (news watchlist) | convo(on: chat window)
 window(op: move/left/right/maximize/minimize/restore/focus/minimize_others/show_desktop, app, monitor)
 find_file(query, kind: pdf/image/video/document/code/zip, newest, open) | pc_health | steam | clip_history
-steam_install(game) - install a game they own on Steam (accepts Steam's install/EULA boxes)
+steam_install(game) - ONLY when they say install/download: installs a game they own on Steam
 audio_output(device: headphones/speakers/<name part>) | day_summary(week) | stickers | paper_plane
 type_text(text, app, send: Enter only if they said send) - type into another app; compose the text yourself
 quiz(topic) | make_cards(topic) | flashcards | sticky(text) | run_project (build+run newest program)
@@ -367,8 +369,8 @@ def play_youtube(action):
         return f"Here's YouTube for \"{q}\"! 🔎"
 
     def go():
-        vids = websearch.youtube_videos(q, 1)
-        webbrowser.open(f"https://www.youtube.com/watch?v={vids[0][0]}" if vids else websearch.youtube_results_url(q))
+        v, _ = websearch.youtube_pick(q, action.get("order"))
+        webbrowser.open(f"https://www.youtube.com/watch?v={v['id']}" if v else websearch.youtube_results_url(q))
     threading.Thread(target=go, daemon=True, name="youtube").start()
     return f"Playing \"{q}\" on YouTube! 🎵"
 
@@ -401,6 +403,10 @@ def quick_parse(text, apps, routines=None):
     m = re.match(r"^(remember|don't forget) (that )?(.+)$", t)
     if m and not m.group(3).startswith(("to ", "me ")):
         return {"type": "remember", "fact": m.group(3)}
+    m = re.match(r"^(?:by the way |btw )?(?:my name is|my names|call me|me llamo|mi nombre es) ([^\W\d_]+(?: [^\W\d_]+)?)"
+                 r"(?: by the way| btw)?$", t)
+    if m and not re.search(r"\b(later|back|tomorrow|now|soon|when|if|again|tonight|maybe)\b", m.group(1)):
+        return {"type": "remember", "fact": "The user's name is " + m.group(1).title()}
     m = re.match(r"^forget (that |about )?(.+)$", t)
     if m:
         return {"type": "forget", "fact": m.group(2)}
