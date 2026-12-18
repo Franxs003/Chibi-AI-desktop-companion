@@ -10,6 +10,7 @@ GB = 1024 ** 3
 
 # Ollama models: (name, download GB, memory it needs to run GB, quality 1-10, label, what it's good for)
 CATALOG = [
+    ("qwen3:1.7b", 1.4, 2.0, 3, "Tiny and quick", "Great while gaming: 1.6 GB of video memory, answers in a blink."),
     ("llama3.2:3b", 2.0, 3.0, 3, "Tiny", "For older or low-memory PCs. Weaker answers."),
     ("qwen3.5:4b", 3.3, 4.5, 5, "Fast", "Quick chats and PC commands. Can see the screen."),
     ("gemma3:4b", 3.3, 4.5, 5, "Fast, sees images", "Good at reacting to your screen."),
@@ -19,7 +20,7 @@ CATALOG = [
     ("qwen3:14b", 9.3, 10.5, 8, "Smartest mid-size", "Great answers and reasoning."),
     ("qwen3:30b", 19.0, 20.0, 9, "Big brain", "Much smarter. Only a small part works at a time, so it stays usable."),
 ]
-TESTED = {"qwen3:8b": "34/34", "qwen3.5:4b": "34/34", "qwen2.5-coder:14b": "34/34"}     # tests/local_ai_eval.py results
+TESTED = {"qwen3:1.7b": "34/34", "qwen3:8b": "34/34", "qwen3.5:4b": "34/34", "qwen2.5-coder:14b": "34/34"}     # tests/local_ai_eval.py results
 
 
 def _run(cmd, timeout=10):

@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- qwen3:1.7b is the first choice for the gaming brain: 34/34 on the command test, 1.6 GB of video memory, ~1.7 s from a cold start and ~0.2 s per reply. Listed in the model picker as "Tiny and quick".
+- Timers and reminders are only set when you mention a time ("what is 25 times 4" is no longer a 100-second timer).
 - Gaming brain: while a fullscreen game runs she checks how much video memory it leaves free before each answer, and uses your usual local model if it fits, a small one (qwen3:4b, qwen3.5:4b, ...) if not, or Claude when even that would hurt the game. Settings -> AI: "While a game runs, answer with" (Automatic / Small model / Claude / Same model) and an optional small model. She says once per game which one she's using.
 - Typing into Discord (or any app) pastes the whole message at once, so a game taking the focus back can't split it or get half of it; if the game wins, nothing is typed and she says so. Your clipboard is put back afterwards.
 - "type on Discord, <message>", "send on Discord: <message>", "escribe en Discord ..." work instantly, keep your capitals and punctuation, and understand common mishearings ("this cord" -> Discord).

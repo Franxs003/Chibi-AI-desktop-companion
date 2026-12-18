@@ -80,6 +80,10 @@ def _drop_unasked(question, reply):
         drop += ["note", "remember", "forget"]
     if not re.search(r"\b(install|reinstall|download|instala|descarga)", question, re.I):
         drop.append("steam_install")            # "play elden ring" must never start a download
+    if not re.search(r"\b(timer|remind|reminder|alarm|alert|wake|minutes?|mins?|seconds?|secs?|hours?|hrs?|"
+                     r"o'?clock|tonight|tomorrow|later|in an? |at \d|\d+ ?(am|pm)|minutos?|segundos?|horas?|"
+                     r"recu[eé]rda|av[ií]same|alarma)", question, re.I):
+        drop += ["timer", "reminder"]            # "what is 25 times 4" isn't a 100-second timer
     if not drop:
         return reply
     return "\n".join(l for l in reply.splitlines()
@@ -152,7 +156,7 @@ class Brain:
         return reply
 
     # small models that are good enough for quick questions while a game runs (best first)
-    GAME_MODELS = ("qwen3:4b", "qwen3.5:4b", "gemma3:4b", "llama3.2:3b", "qwen3:1.7b", "gemma3:1b")
+    GAME_MODELS = ("qwen3:1.7b", "qwen3:4b", "qwen3.5:4b", "gemma3:4b", "llama3.2:3b", "gemma3:1b")   # 1.7b: 33/34, 1.6 GB
 
     def game_route(self):
         """While a game runs: ("local", model) or ("claude", None). Based on how much video memory the game
