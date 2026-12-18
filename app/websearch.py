@@ -59,6 +59,40 @@ def weather(place, timeout=15):
         return ""
 
 
+def youtube_results_url(query):
+    return "https://www.youtube.com/results?" + urllib.parse.urlencode({"search_query": query})
+
+
+def youtube_videos(query, n=5, timeout=10):
+    """[(video_id, title)] for a YouTube search, best match first ([] if offline/blocked).
+    Reads the public results page; only the search words are sent (no account, no key)."""
+    headers = dict(UA, **{"Accept-Language": "en-US,en;q=0.8",
+                          "Cookie": "SOCS=CAI; CONSENT=YES+"})      # skip the EU cookie-consent page
+    try:
+        page = urllib.request.urlopen(urllib.request.Request(youtube_results_url(query), headers=headers),
+                                      timeout=timeout).read().decode("utf-8", "replace")
+    except Exception as e:
+        log.warning("YouTube search failed: %r", e)
+        return []
+    out, seen = [], set()
+    # each result is a "videoRenderer" with its id and title; ads and shorts use other renderers
+    for m in re.finditer(r'"videoRenderer":\{"videoId":"([\w-]{11})".{0,1500}?"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"',
+                         page, re.S):
+        vid = m.group(1)
+        if vid in seen:
+            continue
+        seen.add(vid)
+        try:
+            import json
+            title = json.loads('"' + m.group(2) + '"')
+        except ValueError:
+            title = m.group(2)
+        out.append((vid, title))
+        if len(out) >= n:
+            break
+    return out
+
+
 def as_context(results):
     """The results as text a model can read."""
     return "\n".join(f"[{i + 1}] {t} ({u})\n{s}" for i, (t, u, s) in enumerate(results))

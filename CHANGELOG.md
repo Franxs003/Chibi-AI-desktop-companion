@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased (1.0.0)
+## Unreleased
+- Sticky notes can be dragged from anywhere on the note, and remember where you leave them.
+- YouTube: "play <song> on YouTube", "put on some lofi music", "search cat videos on YouTube" (also in Spanish) play the best match or show results, without needing the AI.
+- Local AI: clearer rules and examples, tolerant reading of the model's actions, invented actions ignored, no unasked notes. Command test: 34/34 on qwen3.5:4b and qwen2.5-coder:14b.
+- Model picker scans your processor, memory and graphics card and recommends models that suit your PC.
+
+## 1.0.0
 - Desktop character with animations, moods, dragging, pats, multi-monitor roaming.
 - Modular character packs, create-a-character wizard, .zip import/export.
 - Default fan packs: Fubuki, Suisei.

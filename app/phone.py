@@ -17,7 +17,7 @@ API = "https://api.telegram.org/bot{token}/{method}"
 PHONE_OK = {"reminder", "timer", "cancel_reminder", "reminders", "note", "show_notes", "remember", "forget",
             "media", "volume", "song", "watch_game", "unwatch_game", "watchlist", "check_games", "quiet",
             "focus", "focus_stop", "pc_health", "steam", "day_summary", "find_file", "clip_last", "audio_output",
-            "streak", "time", "lock", "bond", "sticky", "flashcards_due", "steam_install"}
+            "streak", "time", "lock", "bond", "sticky", "flashcards_due", "steam_install", "youtube"}
 
 
 class Phone:

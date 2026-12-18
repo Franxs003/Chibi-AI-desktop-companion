@@ -21,8 +21,32 @@ NEED_WEB = "NEED_WEB"
 WEB_HINT = re.compile(r"\b(weather|forecast|news|latest|today|tonight|tomorrow|this week|price|cost|stock|score|"
                       r"who won|results?|release date|released|patch notes|search|look up|google|online|"
                       r"open now|near me|tiempo|noticias|precio|busca)\b", re.I)
-LOCAL_RULES = ("\nYou have no internet access. If answering needs current or online information (news, weather, "
-               "prices, scores, release dates, anything after your training), reply with exactly NEED_WEB and nothing else.")
+LOCAL_RULES = ("\nYou can't browse the web yourself. If answering a QUESTION needs current or online information (news, "
+               "weather, prices, scores, release dates, anything after your training), reply with exactly NEED_WEB and "
+               "nothing else. Requests to open, play, search or show something (YouTube, websites, apps) are NOT questions:"
+               " do them with an ACTION line - you CAN open websites, YouTube and apps that way.")
+# small local models follow examples far better than rules
+LOCAL_EXAMPLES = """
+How to reply (examples):
+User: play bohemian rhapsody
+You: Ooh, a classic! 🎵
+ACTION: {"type": "youtube", "query": "bohemian rhapsody queen", "play": true}
+User: find me some cooking videos on youtube
+You: Here you go!
+ACTION: {"type": "youtube", "query": "cooking videos", "play": false}
+User: open reddit
+You: Opening Reddit!
+ACTION: {"type": "open_url", "url": "https://www.reddit.com"}
+User: leave a note on my desktop: call grandma
+You: Stuck it on your desktop! 📌
+ACTION: {"type": "sticky", "text": "call grandma"}
+User: what's 12 times 12?
+You: That's 144! 😊
+User: how are you?
+You: I'm doing great, thanks for asking! How about you? 💕
+Rules: use only the action types listed above. For music, songs or videos use youtube (Spotify only if they
+say Spotify). Don't add a note or remember action unless they ask you to note or remember something. Never say you did something unless you add its ACTION line.
+For plain questions and chat, just answer - no ACTION. Never open the calculator just to do math; answer it."""
 
 SYSTEM = (
     "You are {name}, {personality}, living on the user's "
@@ -34,6 +58,18 @@ SYSTEM = (
     "Always reply in the language the user writes or speaks in. "
     "{where}"
 )
+
+
+ASKED_TO_KEEP = re.compile(r"\b(note|notes|write|jot|remember|forget|recuerda|apunta|nota|my name|me llamo|i am|i'm|"
+                           r"i like|i love|i hate|i play|favou?rite|birthday|cumpleaños)\b", re.I)
+
+
+def _drop_unasked(question, reply):
+    """Small local models like to add a note/remember action to everything: keep those only when asked."""
+    if ASKED_TO_KEEP.search(question):
+        return reply
+    return "\n".join(l for l in reply.splitlines()
+                     if not re.search(r'ACTION:.*"type"\s*:\s*"(note|remember|forget)"', l))
 
 
 def find_claude():
@@ -345,7 +381,7 @@ class Brain:
                 self.history = []
             sys_local = (system.replace("Use web search whenever the question needs current or factual "
                                         "information you are not sure about. ", "")
-                         + "\n" + self.extra + LOCAL_RULES)
+                         + "\n" + self.extra + LOCAL_RULES + (LOCAL_EXAMPLES if self.extra else ""))
             reply = None
             hinted = bool(WEB_HINT.search(question))
             if self.mode == "local" and self.local_web and hinted:
@@ -354,6 +390,8 @@ class Brain:
                 reply = self._local(sys_local, local_prompt, image=image, max_tokens=500, history=self.history[-8:])
                 if reply is not None and NEED_WEB in reply and self.mode == "local" and self.local_web:
                     reply = self._local_web(sys_local, question, local_prompt)
+            if reply:
+                reply = _drop_unasked(question, reply)
             if reply is not None and NEED_WEB not in reply:
                 self.history += [{"role": "user", "content": local_prompt}, {"role": "assistant", "content": reply}]
                 self.last = time.time()

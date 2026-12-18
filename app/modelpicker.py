@@ -15,15 +15,12 @@ BG, INK, MUTED, ACCENT, OK = "#fffaf5", "#3a2a22", "#8a7a70", "#c15f3c", "#3c7a3
 OLLAMA = "http://localhost:11434"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
-SUGGESTED = [
-    # (model, size, label, what it's good for)
-    ("qwen3.5:4b", "3.3 GB", "Fast", "Quick chats and comments. Can see the screen. Runs on most PCs (8 GB RAM)."),
-    ("gemma3:4b", "3.3 GB", "Fast, sees images", "Good at reacting to your screen. 8 GB RAM."),
-    ("qwen3:8b", "5.2 GB", "Smarter", "Better answers and quizzes. Best with a GPU with 8 GB+."),
-    ("gemma3:12b", "8.1 GB", "Smart, sees images", "Strong all-rounder with vision. GPU with 12 GB+."),
-    ("qwen2.5-coder:14b", "9.0 GB", "Coding", "Explains and fixes code well. GPU with 12 GB+."),
-    ("llama3.2:3b", "2.0 GB", "Tiny", "For older or low-memory PCs. Weaker answers."),
-]
+def _suggested():
+    import hwscan
+    return [(m[0], f"{m[1]:g} GB", m[4], m[5]) for m in hwscan.CATALOG]
+
+
+SUGGESTED = _suggested()
 
 
 def ollama_exe():
@@ -117,13 +114,31 @@ def open_picker(parent, on_pick=None):
             note.config(text="Ollama is installed but didn't start. Open it from the Start menu, then try again.")
             return
         have = installed()
-        note.config(text="Everything runs on your PC: private and free. Bigger = smarter but slower.")
-        names = [m for m, *_ in SUGGESTED] + [m for m in have if m not in [s[0] for s in SUGGESTED]]
-        for r, model in enumerate(names):
-            info = next((s for s in SUGGESTED if s[0] == model), (model, f"{have.get(model, 0) / 1e9:.1f} GB", "", ""))
-            _, size, label, desc = info
+        import hwscan
+        try:
+            pc = hwscan.scan()
+            recs = hwscan.recommend(pc)
+            note.config(text="Your PC: " + hwscan.describe(pc) + "\nEverything runs on your PC: private and free. "
+                             "I picked the models that suit it.")
+        except Exception:
+            log.exception("PC scan failed")
+            recs = [(m, "mixed", "") for m in hwscan.CATALOG]
+            note.config(text="Everything runs on your PC: private and free. Bigger = smarter but slower.")
+        known = [m[0] for m, *_ in recs]
+        rows = [(m[0], f"{m[1]:g} GB", m[4], m[5], f, tag) for m, f, tag in recs] + \
+               [(m, f"{have[m] / 1e9:.1f} GB", "", "", "gpu", "") for m in have if m not in known]
+        for r, (model, size, label, desc, f, tag) in enumerate(rows):
+            badge = {"best": "★ Best for your PC — ", "smarter": "Smarter but slower — "}.get(tag, "")
+            if f == "mixed" and not tag:
+                desc += " Slower here: part of it runs on the processor."
+            elif f is None:
+                desc = "Too big for this PC's memory."
+            if model in hwscan.TESTED:
+                desc += f" (Passed {hwscan.TESTED[model]} of my command tests.)"
+            label = badge + label
             tk.Label(body, text=model, bg=BG, fg=INK, font=("Segoe UI", 10, "bold")).grid(row=2 * r, column=0, sticky="w")
-            tk.Label(body, text=f"{label}  ·  {size}" if label else size, bg=BG, fg=ACCENT).grid(row=2 * r, column=1,
+            tk.Label(body, text=f"{label}  ·  {size}" if label else size, bg=BG,
+                     fg=OK if tag == "best" else ACCENT if f else MUTED).grid(row=2 * r, column=1,
                                                                                                sticky="w", padx=8)
             if desc:
                 tk.Label(body, text=desc, bg=BG, fg=MUTED).grid(row=2 * r + 1, column=0, columnspan=2, sticky="w",
@@ -134,6 +149,8 @@ def open_picker(parent, on_pick=None):
                 tk.Label(cell, text="✔ installed", bg=BG, fg=OK).pack(side="left", padx=4)
                 tk.Button(cell, text="Use", relief="flat", bg=ACCENT, fg="white",
                           command=lambda m=model: (on_pick and on_pick(m), win.destroy())).pack(side="left")
+            elif f is None:
+                tk.Label(cell, text="too big", bg=BG, fg=MUTED).pack(side="left", padx=4)
             else:
                 tk.Button(cell, text="Download", relief="flat",
                           command=lambda m=model, c=cell: download(m, c)).pack(side="left")

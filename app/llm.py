@@ -70,7 +70,7 @@ class Local:
             mime = "image/png" if image.lower().endswith(".png") else "image/jpeg"
             msgs[-1]["content"] = [{"type": "text", "text": msgs[-1]["content"]},
                                    {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}}]
-        body = {"model": self.pick_model(), "messages": msgs, "max_tokens": max_tokens, "temperature": 0.7,
+        body = {"model": self.pick_model(), "messages": msgs, "max_tokens": max_tokens, "temperature": 0.5,
                 "stream": False}
         if self.no_think:
             body["reasoning_effort"] = "none"

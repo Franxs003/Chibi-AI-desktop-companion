@@ -34,6 +34,14 @@ if os.name != "nt":          # Linux: everyday apps by their usual commands / li
                     "calculator": ["gnome-calculator"], "settings": ["gnome-control-center"],
                     "task manager": ["gnome-system-monitor"], "text editor": ["gnome-text-editor"]}
 
+SITES = {"youtube": "https://www.youtube.com", "google": "https://www.google.com",
+         "gmail": "https://mail.google.com", "netflix": "https://www.netflix.com", "twitch": "https://www.twitch.tv",
+         "reddit": "https://www.reddit.com", "twitter": "https://x.com", "github": "https://github.com",
+         "google maps": "https://www.google.com/maps", "maps": "https://www.google.com/maps",
+         "translate": "https://translate.google.com", "google translate": "https://translate.google.com",
+         "whatsapp": "https://web.whatsapp.com", "instagram": "https://www.instagram.com",
+         "amazon": "https://www.amazon.com", "wikipedia": "https://www.wikipedia.org"}
+
 NOTES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "notes.txt")
 
 PROC_NAMES = {"chrome": "chrome", "google chrome": "chrome", "edge": "msedge", "firefox": "firefox",
@@ -46,6 +54,7 @@ VK = {"play_pause": 0xB3, "next": 0xB0, "previous": 0xB1,
 ACTION_HELP = """
 PC control: end your reply with lines `ACTION: {{json}}` (one per action, one line each). Types (fields):
 open_app(name: {apps}) | open_url(url) | media(key: play_pause/next/previous/volume_up/volume_down/mute)
+youtube(query, play: true = play the best video / false = just show results) - songs, videos, music on YouTube
 timer(seconds,label) | reminder(seconds or at "HH:MM", label) | cancel_reminder(text; ""=all) | lock
 remember(fact) | forget(fact) | note(text) | show_notes | screenshot | look_at_screen
 open_folder(name: downloads/desktop/documents/pictures/music/videos/screenshots)
@@ -238,7 +247,9 @@ def _quick_jarvis(t):
         return {"type": "make_cards", "topic": m.group(1)}
     if re.match(r"^((study|review|open|show|practice)( my| the)? flash ?cards|flash ?cards)$", t):
         return {"type": "flashcards"}
-    m = (re.match(r"^(?:leave|make|write|put|add)(?: me)? a sticky(?: note)?(?: on (?:my |the )?desktop)?[:,]?"
+    m = (re.match(r"^(?:leave|make|write|put|add|stick|pin|create)(?: me)? a (?:sticky(?: note)?|note) on (?:my |the )?(?:desktop|screen)"
+                  r"[:,]?(?: saying| that says| with)? (.+)$", t) or
+         re.match(r"^(?:leave|make|write|put|add)(?: me)? a sticky(?: note)?(?: on (?:my |the )?desktop)?[:,]?"
                   r"(?: saying| that says)? (.+)$", t) or re.match(r"^sticky(?: note)?[:,] (.+)$", t))
     if m:
         return {"type": "sticky", "text": m.group(1)}
@@ -316,6 +327,52 @@ def _quick_companion(t):
     return None
 
 
+YT_PLAY = (r"play|put on|put|start|show me|watch|listen to|i want to (?:watch|listen to|hear)|"
+           r"pon(?:me)?|reproduce|quiero (?:ver|escuchar)")
+YT_SEARCH = r"search(?: for)?|look up|look for|find|busca(?:r)?|encuentra"
+
+
+def _quick_youtube(t):
+    """'play despacito on youtube', 'search lofi videos on youtube', 'pon despacito en youtube'..."""
+    t = re.sub(r"^(can you |could you |please |can u |porfa |por favor )+", "", t)
+    m = re.match(rf"^(?:{YT_SEARCH}) (.+?) (?:videos? )?(?:on|in|en) youtube$", t) or \
+        re.match(rf"^(?:{YT_SEARCH}) (?:on |en )?youtube (?:for |para )?(.+)$", t)
+    if m:
+        return {"type": "youtube", "query": _yt_query(m.group(1)), "play": False}
+    m = re.match(rf"^(?:{YT_PLAY})(?: me)? (.+?) (?:on|in|en|from|de) youtube$", t) or \
+        re.match(rf"^(?:{YT_PLAY}) (?:the |a |some |una |la |el )?(?:song|video|music|canci[oó]n|v[ií]deo|m[uú]sica|playlist)s?"
+                 rf"(?: (?:called|named|of|by|de|llamad[oa]))? (.+)$", t) or \
+        re.match(rf"^(?:{YT_PLAY}) (?:some |a |the |un poco de |algo de )?(.+? (?:music|song|songs|playlist|beats|mix|m[uú]sica))$", t)
+    if m:
+        return {"type": "youtube", "query": _yt_query(m.group(1)), "play": True}
+    return None
+
+
+def _yt_query(q):
+    q = re.sub(r"^(the |a |some |la |el |una |un )", "", q.strip())
+    q = re.sub(r" (video|videos|on youtube)$", "", q)
+    return q.strip()
+
+
+def play_youtube(action):
+    """Plays the best-matching YouTube video (or shows the results). The search runs in the background."""
+    import threading
+    import websearch
+    q = str(action.get("query", "")).strip()
+    if not q:
+        return "What should I look for on YouTube?"
+    play = action.get("play", True) not in (False, "false", "no", 0, "0")
+    if not play:
+        webbrowser.open(websearch.youtube_results_url(q))
+        return f"Here's YouTube for \"{q}\"! 🔎"
+
+    def go():
+        vids = websearch.youtube_videos(q, 1)
+        webbrowser.open(f"https://www.youtube.com/watch?v={vids[0][0]}" if vids else websearch.youtube_results_url(q))
+    threading.Thread(target=go, daemon=True, name="youtube").start()
+    return f"Playing \"{q}\" on YouTube! 🎵"
+
+
 def quick_parse(text, apps, routines=None):
     """Instant local commands (no Claude needed). Returns an action dict or None."""
     t = re.sub(r"[^\w\s.:/-]", "", text.lower()).strip()
@@ -329,7 +386,10 @@ def quick_parse(text, apps, routines=None):
     a = _quick_companion(t)
     if a:
         return a
-    m = re.match(r"^(set )?(the |my )?volume (to |at )?(\d{1,3})( percent)?$", t)
+    yt = _quick_youtube(t)
+    if yt:
+        return yt
+    m = re.match(r"^(set |turn |put |change )?(the |my )?volume (to |at |down to |up to )?(\d{1,3})( percent|%)?$", t)
     if m:
         return {"type": "volume", "level": int(m.group(4))}
 
@@ -362,7 +422,7 @@ def quick_parse(text, apps, routines=None):
     if m:
         mult = {"s": 1, "m": 60, "h": 3600}[m.group(2)[0]]
         return {"type": "reminder", "seconds": int(m.group(1)) * mult, "label": m.group(4)}
-    m = re.match(r"^remind me at (\d{1,2})(?:[:.](\d{2}))? ?(am|pm|a\.m\.|p\.m\.)? (to|about) (.+)$", t)
+    m = re.match(r"^(?:remind me|wake me up|wake me|alert me) at (\d{1,2})(?:[:.](\d{2}))? ?(am|pm|a\.m\.|p\.m\.)? (to|about|for) (.+)$", t)
     if m:
         h, mi = int(m.group(1)), int(m.group(2) or 0)
         ap = (m.group(3) or "").replace(".", "")
@@ -385,6 +445,8 @@ def quick_parse(text, apps, routines=None):
     m = re.match(r"^(open|launch|start|run)\s+(up\s+)?(the\s+)?(.+?)( for me)?( please)?$", t)
     if m:
         name = m.group(4)
+        if name in SITES:
+            return {"type": "open_url", "url": SITES[name]}
         if name in apps or any(k in name for k in apps):
             return {"type": "open_app", "name": name}
         if re.match(r"^[\w-]+(\.[\w-]+)+(/\S*)?$", name):
@@ -395,9 +457,9 @@ def quick_parse(text, apps, routines=None):
         return {"type": "media", "key": "next"}
     if re.match(r"^(previous|last|go back)( song| track)$", t):
         return {"type": "media", "key": "previous"}
-    if re.match(r"^(volume up|turn (it|the volume) up|louder)$", t):
+    if re.match(r"^(volume up|turn (it|the volume|the sound) up( a (bit|little))?|(make it |a (bit|little) )*louder)$", t):
         return {"type": "media", "key": "volume_up"}
-    if re.match(r"^(volume down|turn (it|the volume) down|quieter)$", t):
+    if re.match(r"^(volume down|turn (it|the volume|the sound) down( a (bit|little))?|(make it |a (bit|little) )*quieter)$", t):
         return {"type": "media", "key": "volume_down"}
     if re.match(r"^(un)?mute( the)?( sound| volume| pc)?$", t):
         return {"type": "media", "key": "mute"}
@@ -430,20 +492,73 @@ def split_sources(reply):
     return "\n".join(keep).strip(), urls[:5]
 
 
+# names small local models invent for real actions
+ALIASES = {"music_player": "youtube", "play_music": "youtube", "play_song": "youtube", "play_video": "youtube",
+           "youtube_search": "youtube", "search_youtube": "youtube", "open_website": "open_url", "open_link": "open_url",
+           "browser": "open_url", "url": "open_url", "launch_app": "open_app", "open_application": "open_app",
+           "set_timer": "timer", "set_reminder": "reminder", "alarm": "reminder", "sticky_note": "sticky",
+           "set_volume": "volume", "find": "find_file", "search_file": "find_file",
+           "spotify": "youtube", "music": "youtube", "song": "youtube", "video": "youtube"}
+MEDIA_TYPES = {"volume_up", "volume_down", "mute", "play_pause", "next", "previous", "pause", "play"}
+
+
+# every action the app understands (the help list plus ones it uses itself); anything else a model invents is dropped
+KNOWN = set(re.findall(r"(?:^|\|)\s*([a-z_]+)(?=[\s(|]|$)", ACTION_HELP.split("Example:")[0], re.M)) | {
+    "time", "song", "reminders", "bond", "streak", "clip_last", "flashcards_due", "watchlist", "check_games", "help",
+    "news", "briefing", "history", "settings", "rps", "feed", "mute_game", "stop_coding", "undo_code",
+    "open_code_folder", "clipboard", "screen", "files"}
+
+
+def _fix(a):
+    """Tidy one action from a model: known aliases, and the obvious field names."""
+    kind = str(a.get("type", "")).strip().lower()
+    if kind in MEDIA_TYPES:              # {"type": "volume_down"} -> the media key
+        key = {"pause": "play_pause", "play": "play_pause"}.get(kind, kind)
+        return {"type": "media", "key": key}
+    raw = kind
+    kind = ALIASES.get(kind, kind)
+    if raw in ("spotify", "music", "song", "video") and not any(a.get(k) for k in ("query", "song", "search", "title", "name", "q")):
+        a["query"] = str(a.get("command", "") or "").replace("play playlist", "").strip() or "music"
+    a["type"] = kind
+    if kind == "youtube":
+        a.setdefault("query", a.pop("song", None) or a.pop("search", None) or a.pop("title", None)
+                     or a.pop("name", None) or a.pop("q", ""))
+        if "play" not in a:
+            a["play"] = True
+    if kind == "open_url" and "url" not in a:
+        a["url"] = a.pop("link", "") or a.pop("website", "")
+    if kind == "open_url" and isinstance(a.get("url"), str) and re.match(r"^[\w-]+(\.[\w-]+)+(/\S*)?$", a["url"]):
+        a["url"] = "https://" + a["url"]
+    if kind == "sticky" and "text" not in a:
+        a["text"] = a.pop("note", "") or a.pop("content", "")
+    return a
+
+
 def extract(reply):
-    """Split a Claude reply into (text, [actions])."""
+    """Split a model reply into (text, [actions]). Also finds an ACTION written in the middle of a line."""
     acts, keep = [], []
+    dec = json.JSONDecoder()
     for line in reply.splitlines():
-        s = line.strip()
-        if s.upper().startswith("ACTION:"):
-            try:
-                a = json.loads(s[7:].strip())
-                if isinstance(a, dict):
-                    acts.append(a)
-            except json.JSONDecodeError:
-                pass
-        else:
+        pos = line.upper().find("ACTION:")
+        if pos < 0:
             keep.append(line)
+            continue
+        before, rest = line[:pos], line[pos:]
+        while rest.upper().startswith("ACTION:"):
+            body = rest[7:].lstrip().lstrip("`")
+            try:
+                a, end = dec.raw_decode(body)
+            except json.JSONDecodeError:
+                rest = ""
+                break
+            if isinstance(a, dict) and a.get("type"):
+                a = _fix(a)
+                if a["type"] in KNOWN:
+                    acts.append(a)
+            rest = body[end:].lstrip().lstrip("`").lstrip()
+        if (before + " " + rest).strip():
+            keep.append((before + " " + rest).strip())
+    keep = [k for k in keep if not re.fullmatch(r"\s*[A-Z_]{6,}\s*", k)]      # stray END_OF_ACTION_BLOCK-style tags
     return "\n".join(keep).strip(), acts
 
 
@@ -461,6 +576,8 @@ def execute(action, apps, schedule_timer):
                 return "That link looked odd, so I didn't open it."
             webbrowser.open(url)
             return "Opening it in your browser!"
+        if kind == "youtube":
+            return play_youtube(action)
         if kind == "media":
             key = action.get("key")
             if key not in VK:

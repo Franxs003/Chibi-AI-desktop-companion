@@ -387,23 +387,31 @@ class StickyNotes:
         win.config(bg="#e8c95a")
         top = tk.Frame(win, bg="#f3d86a", height=18, cursor="fleur")
         top.pack(fill="x")
-        tk.Label(top, text=f"📌 from {self.app.name}", bg="#f3d86a", fg="#7a6020",
-                 font=("Segoe UI", 8)).pack(side="left", padx=4)
+        pin = tk.Label(top, text=f"📌 from {self.app.name}", bg="#f3d86a", fg="#7a6020", cursor="fleur",
+                       font=("Segoe UI", 8))
+        pin.pack(side="left", padx=4)
         x_btn = tk.Label(top, text="✕", bg="#f3d86a", fg="#7a6020", cursor="hand2", font=("Segoe UI", 9, "bold"))
         x_btn.pack(side="right", padx=4)
-        tk.Label(win, text=n["text"], bg="#fff1a8", fg="#4a3a10", font=("Segoe Print", 10), wraplength=200,
-                 justify="left", padx=10, pady=8).pack(fill="both", expand=True, padx=1, pady=(0, 1))
+        body = tk.Label(win, text=n["text"], bg="#fff1a8", fg="#4a3a10", font=("Segoe Print", 10), wraplength=200,
+                        justify="left", padx=10, pady=8, cursor="fleur")
+        body.pack(fill="both", expand=True, padx=1, pady=(0, 1))
         win.geometry(f"+{int(n['x'])}+{int(n['y'])}")
         drag = {}
 
         def press(e):
             drag["p"] = (e.x_root - win.winfo_x(), e.y_root - win.winfo_y())
+            win.lift()
 
         def move(e):
-            dx, dy = drag.get("p", (0, 0))
+            if "p" not in drag:
+                return
+            dx, dy = drag["p"]
             win.geometry(f"+{e.x_root - dx}+{e.y_root - dy}")
 
         def release(_):
+            if drag.pop("p", None) is None:
+                return
+            win.update_idletasks()                 # let the move land before reading the position
             n["x"], n["y"] = win.winfo_x(), win.winfo_y()
             self.save()
 
@@ -413,7 +421,7 @@ class StickyNotes:
                 self.save()
             win.destroy()
             self.app.say(random.choice(["Note done! ✔", "Bye bye, note~"]), 2)
-        for w in (top,):
+        for w in (win,):          # a Toplevel's bindings cover all its parts: grab the note anywhere
             w.bind("<ButtonPress-1>", press)
             w.bind("<B1-Motion>", move)
             w.bind("<ButtonRelease-1>", release)
