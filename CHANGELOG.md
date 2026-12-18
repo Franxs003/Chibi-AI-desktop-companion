@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Gaming brain: while a fullscreen game runs she checks how much video memory it leaves free before each answer, and uses your usual local model if it fits, a small one (qwen3:4b, qwen3.5:4b, ...) if not, or Claude when even that would hurt the game. Settings -> AI: "While a game runs, answer with" (Automatic / Small model / Claude / Same model) and an optional small model. She says once per game which one she's using.
 - Typing into Discord (or any app) pastes the whole message at once, so a game taking the focus back can't split it or get half of it; if the game wins, nothing is typed and she says so. Your clipboard is put back afterwards.
 - "type on Discord, <message>", "send on Discord: <message>", "escribe en Discord ..." work instantly, keep your capitals and punctuation, and understand common mishearings ("this cord" -> Discord).
 - Less FPS loss while gaming with a local model: the model leaves the graphics card right after each answer while a fullscreen game runs (setting `free_gpu_in_games`), and screenshot reactions are skipped in games on the local model (hybrid uses Claude for them). Speech recognition uses at most 4 CPU threads (`whisper_threads`).

@@ -463,6 +463,11 @@ class Nova:
         brain.use_local(backend, self.cfg.get("local_url", "") if backend != "claude" or self.usage.limit else "",
                         self.cfg.get("local_model", ""), self.cfg.get("local_key", ""))
         brain.local_web = bool(self.cfg.get("local_web", True))
+        brain.game_ai = self.cfg.get("game_ai", "auto")
+        brain.game_model = (self.cfg.get("game_model") or "").strip()
+        brain.vram_free = self.vram_free
+        brain.on_route = self.game_route_note
+        brain.gaming = self.in_game and self.cfg.get("free_gpu_in_games", True)
         brain.on_usage = self.usage.add
         brain.over_limit = self.over_limit
 
@@ -2103,11 +2108,28 @@ class Nova:
         except Exception:
             log.exception("Couldn't save config")
 
+    def vram_free(self):
+        """GB of video memory free right now (NVIDIA only; None if unknown)."""
+        import pc
+        g = pc.gpu()
+        return (g[4] - g[3]) if g else None
+
+    def game_route_note(self, route):
+        """Say once per game which brain she's using, so a slower or different answer isn't a surprise."""
+        what = "Claude" if route[0] == "claude" else route[1]
+        if getattr(self, "_route_said", None) == what:
+            return
+        self._route_said = what
+        why = ("your game needs the graphics card" if route[0] == "claude" or route[1] != self.cfg.get("local_model")
+               else "there's room next to your game")
+        self.later(f"🎮 While you play I'll answer with {what} ({why})~", 4)
+
     def gaming_changed(self, in_game):
         """While a fullscreen game runs, the local model gives the graphics card back right after each answer
         (an 8 GB card can't hold a game and a 5 GB model at once without the FPS dropping)."""
         if not self.cfg.get("free_gpu_in_games", True):
             return
+        self._route_said = None
         for b in {id(x): x for x in (self.brain, getattr(self, "phone_brain", None)) if x}.values():
             b.gaming = in_game
             if b.local:

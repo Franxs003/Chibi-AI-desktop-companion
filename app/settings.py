@@ -190,6 +190,15 @@ def open_settings(app):
               command=lambda: __import__("modelpicker").open_picker(win, pick)).pack(side="left", padx=6)
     row(t, 7, "Local mode can search the web", "local_web", cfg.get("local_web", True), "check")
     row(t, 8, "Claude requests per day (0 = no limit)", "claude_daily_limit", cfg.get("claude_daily_limit", 0))
+    game_modes = {"Automatic (fits it to the game)": "auto", "Small model": "small", "Claude": "claude",
+                  "Same model as usual": "same"}
+    row(t, 10, "While a game runs, answer with", "game_ai",
+        next((k for k, v in game_modes.items() if v == cfg.get("game_ai", "auto")), "Automatic (fits it to the game)"),
+        "combo", list(game_modes))
+    row(t, 11, "Small model for games (blank = pick one)", "game_model", cfg.get("game_model", ""))
+    tk.Label(t, text="Automatic: your usual model if the game leaves room on the graphics card, else a small one\n"
+                     "(e.g. qwen3:4b), else Claude. Only with the local or hybrid AI.",
+             bg=BG, fg="#8a7a70", justify="left").grid(row=12, column=0, columnspan=2, sticky="w")
     tk.Label(t, text="Over the limit she switches to the local model (if set up), or stays quiet until tomorrow.\nSee how much she used: right-click her -> AI usage.",
              bg=BG, fg="#8a7a70", justify="left").grid(row=9, column=0, columnspan=2, sticky="w")
     tk.Label(t, text="Works with any app that offers an OpenAI-compatible server: Ollama, LM Studio, llama.cpp,\n"
@@ -345,6 +354,8 @@ def open_settings(app):
                       "code_effort", "telegram_token", "summary_time", "local_url", "local_model", "local_key"):
                 new[k] = g[k].strip()
             new["local_web"] = bool(g["local_web"])
+            new["game_ai"] = game_modes.get(g["game_ai"], g["game_ai"] if g["game_ai"] in game_modes.values() else "auto")
+            new["game_model"] = g["game_model"].strip()
             new["ui_language"] = next((c for c, n in i18n.LANGUAGES.items() if n == g["ui_language"]), "en")
             new["claude_daily_limit"] = max(0, int(float(g["claude_daily_limit"] or 0)))
             new["ai_backend"] = modes.get(g["ai_backend"], g["ai_backend"] if g["ai_backend"] in modes.values() else "claude")

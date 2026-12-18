@@ -151,6 +151,38 @@ class Brain:
             reply = reply.replace(NEED_WEB, "").strip() + "\n" + "\n".join("SOURCE: " + u for u in sources)
         return reply
 
+    # small models that are good enough for quick questions while a game runs (best first)
+    GAME_MODELS = ("qwen3:4b", "qwen3.5:4b", "gemma3:4b", "llama3.2:3b", "qwen3:1.7b", "gemma3:1b")
+
+    def game_route(self):
+        """While a game runs: ("local", model) or ("claude", None). Based on how much video memory the game
+        leaves free: your normal model if it fits, else a small one, else Claude (if it's set up)."""
+        main = self.local.model or ""
+        how = getattr(self, "game_ai", "auto")
+        sizes = self.local.sizes()
+        small = getattr(self, "game_model", "") or next((m for m in self.GAME_MODELS if m in sizes), "")
+        if not small:              # any installed model that's clearly smaller than the normal one
+            smaller = sorted((s, m) for m, s in sizes.items() if s < min(3.6, sizes.get(main, 99) - 1))
+            small = smaller[0][1] if smaller else ""
+        claude_ok = bool(find_claude()) and not (self.over_limit and self.over_limit())
+        if how == "same":
+            return "local", main
+        if how == "claude" and claude_ok:
+            return "claude", None
+        if how == "small" and small:
+            return "local", small
+        free = self.vram_free() if getattr(self, "vram_free", None) else None
+        if free is None:           # can't measure (not an NVIDIA card): play it safe
+            return ("local", small) if small else ("claude", None) if claude_ok else ("local", main)
+        free += self.local.loaded_vram()               # our own model would be swapped, not added
+        need = lambda m: sizes.get(m, 5.0) + 0.8       # weights + room to think   # noqa: E731
+        spare = 1.0                                     # left for the game's own spikes
+        if main and free - spare >= need(main):
+            return "local", main
+        if small and free - spare >= need(small):
+            return "local", small
+        return ("claude", None) if claude_ok else ("local", small or main)
+
     def use_local(self, backend, url="", model="", key=""):
         self.backend = backend if backend in ("claude", "local", "hybrid") else "claude"
         self.local = llm.Local(url, model, key) if (self.backend != "claude" or url) else None
@@ -393,6 +425,35 @@ class Brain:
         prompt = question
         if context:
             prompt = f"[Right now on the user's PC: {context}]\n{question}"
+        route, normal = None, None
+        if getattr(self, "gaming", False) and self.local and self.mode != "claude":
+            try:
+                route = self.game_route()
+            except Exception:
+                log.exception("Game route failed")
+            if route:
+                log.info("Gaming: answering with %s", route[1] or "Claude")
+                if getattr(self, "on_route", None):
+                    self.on_route(route)
+                if route[0] == "claude":
+                    return self._ask_claude_now(question, on_status, context, stdin_text, image, fresh)
+                normal, self.local.model = self.local.model, route[1]
+        try:
+            return self._ask(system, prompt, question, on_status, context, stdin_text, image, fresh)
+        finally:
+            if normal is not None:
+                self.local.model = normal
+
+    def _ask_claude_now(self, *args):
+        """One answer from Claude, whatever the mode (a heavy game is running)."""
+        saved = self.backend
+        self.backend = "claude"
+        try:
+            return self.ask(*args)
+        finally:
+            self.backend = saved
+
+    def _ask(self, system, prompt, question, on_status, context, stdin_text, image, fresh):
         if self.mode != "claude":
             local_prompt = prompt + (f"\n\n[Text the user gave you:]\n{stdin_text[:6000]}" if stdin_text else "")
             if fresh or time.time() - self.last > 600:

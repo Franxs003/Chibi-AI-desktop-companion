@@ -98,6 +98,25 @@ class Local:
             threading.Thread(target=self.unload, daemon=True, name="free-gpu").start()
         return text.strip()
 
+    def _ollama(self, path):
+        root = self.url[:-3]
+        if ":11434" not in root:
+            return None
+        try:
+            return json.loads(urllib.request.urlopen(root + path, timeout=4).read())
+        except (urllib.error.URLError, OSError, ValueError):
+            return None
+
+    def sizes(self):
+        """{model: GB on disk} (Ollama only; {} elsewhere)."""
+        d = self._ollama("/api/tags") or {}
+        return {m["name"]: m.get("size", 0) / 2**30 for m in d.get("models", []) if m.get("name")}
+
+    def loaded_vram(self):
+        """GB of video memory Ollama's models are using right now."""
+        d = self._ollama("/api/ps") or {}
+        return sum(m.get("size_vram", 0) for m in d.get("models", [])) / 2**30
+
     def unload(self):
         """Ollama: take the model out of video memory now (instead of after 5 idle minutes).
         Other runners don't have this; they're left alone."""
