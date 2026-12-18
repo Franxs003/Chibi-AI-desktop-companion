@@ -341,6 +341,7 @@ class Nova:
         self.menu.add_command(label="Settings...", command=self.open_settings)
         self.menu.add_command(label="Open error log", command=self.open_log)
         self.menu.add_command(label="Hide", command=self.toggle_visible)
+        self.menu.add_command(label="Restart", command=self.restart)
         self.menu.add_command(label="Quit", command=self.quit)
 
         from brain import Brain
@@ -546,6 +547,7 @@ class Nova:
                 pystray.MenuItem("Stop thinking", ev("cancel")),
                 pystray.MenuItem("Chat history", ev("history")),
                 pystray.MenuItem("Settings", ev("settings")),
+                pystray.MenuItem("Restart", ev("restart")),
                 pystray.MenuItem("Quit", ev("quit")))
             self.tray = pystray.Icon(APP_ID, icon, self.name, menu)
             self.tray.run_detached()
@@ -1655,6 +1657,9 @@ class Nova:
                     self.say_reaction(data, 6)
             elif kind == "quit":
                 self.quit()
+                return
+            elif kind == "restart":
+                self.restart()
                 return
 
     # ---------- behaviour ----------
