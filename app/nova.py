@@ -1101,6 +1101,8 @@ class Nova:
             return "Okay, never mind~"
         if kind == "look_at_screen":
             return ""                        # handled with the answer itself
+        if kind == "youtube":                # the real title follows once the search is done
+            return self.actions.play_youtube(a, reply)
         if kind == "code":
             task = str(a.get("task", "")).strip()
             return self.start_coding(task) if task else "What should I build?"

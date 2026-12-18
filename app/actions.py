@@ -384,8 +384,9 @@ def _yt_query(q):
     return q.strip()
 
 
-def play_youtube(action):
-    """Plays the best-matching YouTube video (or shows the results). The search runs in the background."""
+def play_youtube(action, reply=None):
+    """Plays the best-matching YouTube video (or shows the results). The search runs in the background;
+    `reply` (if given) then gets the real title and channel of what's playing."""
     import threading
     import websearch
     q = str(action.get("query", "")).strip()
@@ -402,7 +403,16 @@ def play_youtube(action):
         v, _ = websearch.youtube_pick(q, action.get("order"), kind)
         webbrowser.open(f"https://www.youtube.com/watch?v={v['id']}" if v else websearch.youtube_results_url(q))
         websearch.remember_channel(v, kind)
+        if reply:
+            if not v:
+                reply(f"I couldn't pick one, so here's YouTube for \"{q}\" 🔎")
+                return
+            title = v["title"] if len(v["title"]) <= 80 else v["title"][:77].rstrip() + "…"
+            icon = "🎵" if (kind or ("music" if v.get("music") else "video")) == "music" else "📺"
+            reply(f"Now playing: {title}" + (f" — {v['channel']}" if v.get("channel") else "") + f" {icon}")
     threading.Thread(target=go, daemon=True, name="youtube").start()
+    if reply:
+        return f"Looking for \"{q}\" on YouTube… 🔎"
     return f"Playing \"{q}\" on YouTube! " + ("🎵" if kind == "music" else "📺" if kind == "video" else "▶️")
 
 
