@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- YouTube knows a song from a video: "play the song X" / "listen to X" picks the official track, "play a X video" / "watch X" skips songs and Shorts and prefers real videos. When you don't say, channels you've watched before (kept only on your PC, in youtube_channels.json) decide.
 - No more terminal windows flashing when a local model wakes up: Ollama is started with a hidden console, and an Ollama left running the old way is restarted quietly while idle.
 - Saying her name no longer pulls your game out of focus: the listening box appears without taking the keyboard (click it to type). The chat window doesn't grab focus over a fullscreen game either.
 - YouTube picks the video you mean: matches the channel you name (even misheard, like "with hater" -> WildHater), skips live streams and hour-old uploads, prefers well-watched matches, and understands "latest", "first" and "most popular".

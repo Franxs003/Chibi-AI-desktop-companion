@@ -30,16 +30,16 @@ LOCAL_EXAMPLES = """
 How to reply (examples):
 User: play bohemian rhapsody
 You: Ooh, a classic! 🎵
-ACTION: {"type": "youtube", "query": "bohemian rhapsody queen", "play": true}
+ACTION: {"type": "youtube", "query": "bohemian rhapsody queen", "play": true, "kind": "music"}
 User: play the latest video from markiplier
 You: Fresh one coming up! 🎬
-ACTION: {"type": "youtube", "query": "markiplier", "play": true, "order": "newest"}
+ACTION: {"type": "youtube", "query": "markiplier", "play": true, "order": "newest", "kind": "video"}
 User: play some jacksepticeye
 You: On it! 🎬
 ACTION: {"type": "youtube", "query": "jacksepticeye", "play": true}
 User: play with hater paranormal
 You: Spooky time! 👻
-ACTION: {"type": "youtube", "query": "with hater paranormal", "play": true}
+ACTION: {"type": "youtube", "query": "with hater paranormal", "play": true, "kind": "video"}
 User: find me some cooking videos on youtube
 You: Here you go!
 ACTION: {"type": "youtube", "query": "cooking videos", "play": false}

@@ -54,7 +54,8 @@ VK = {"play_pause": 0xB3, "next": 0xB0, "previous": 0xB1,
 ACTION_HELP = """
 PC control: end your reply with lines `ACTION: {{json}}` (one per action, one line each). Types (fields):
 open_app(name: {apps}) | open_url(url) | media(key: play_pause/next/previous/volume_up/volume_down/mute)
-youtube(query, play: true = play a video / false = just show results, order: best/newest/oldest/popular) -
+youtube(query, play: true = play a video / false = just show results, order: best/newest/oldest/popular,
+  kind: music = a song to listen to / video = something to watch (vlog, gameplay, a creator's video)) -
   songs, videos, channels on YouTube. Keep the user's own words in query (channel names too); don't add years
   or guess titles. "play <something that isn't an app or game they named>" means YouTube.
 timer(seconds,label) | reminder(seconds or at "HH:MM", label) | cancel_reminder(text; ""=all) | lock
@@ -340,14 +341,41 @@ def _quick_youtube(t):
     m = re.match(rf"^(?:{YT_SEARCH}) (.+?) (?:videos? )?(?:on|in|en) youtube$", t) or \
         re.match(rf"^(?:{YT_SEARCH}) (?:on |en )?youtube (?:for |para )?(.+)$", t)
     if m:
-        return {"type": "youtube", "query": _yt_query(m.group(1)), "play": False}
+        return {"type": "youtube", "query": _yt_query(m.group(1)), "play": False, "kind": yt_kind(t)}
     m = re.match(rf"^(?:{YT_PLAY})(?: me)? (.+?) (?:on|in|en|from|de) youtube$", t) or \
         re.match(rf"^(?:{YT_PLAY}) (?:the |a |some |una |la |el )?(?:song|video|music|canci[oó]n|v[ií]deo|m[uú]sica|playlist)s?"
                  rf"(?: (?:called|named|of|by|de|llamad[oa]))? (.+)$", t) or \
         re.match(rf"^(?:{YT_PLAY}) (?:some |a |the |un poco de |algo de )?(.+? (?:music|song|songs|playlist|beats|mix|m[uú]sica))$", t)
     if m:
-        return {"type": "youtube", "query": _yt_query(m.group(1)), "play": True}
+        return {"type": "youtube", "query": _yt_query(m.group(1)), "play": True, "kind": yt_kind(t)}
     return None
+
+
+MUSIC_CUES = (r"\b(songs?|music|listen|hear|album|lyrics?|playlist|beats|track|tracks|banger|cancion(?:es)?|canción|"
+              r"canciones|m[uú]sica|escuchar|disco|tema)\b")
+VIDEO_CUES = (r"\b(videos?|vids?|watch|episodes?|ep|vlogs?|streams?|documentar(?:y|io)|movie|trailer|gameplay|"
+              r"playthrough|let'?s play|reviews?|v[ií]deos?|ver|cap[ií]tulo|pel[ií]cula)\b")
+
+
+def yt_kind(text):
+    """'music' if they asked for a song, 'video' if for something to watch, None if their words don't say."""
+    t = text or ""
+    if re.search(r"(?i)\bmusic\s+videos?\b|\bv[ií]deo\s*clips?\b", t):
+        return "music"
+    m, v = re.search(MUSIC_CUES, t, re.I), re.search(VIDEO_CUES, t, re.I)
+    return "music" if m and not v else "video" if v and not m else None
+
+
+def tag_youtube(question, acts):
+    """Gives each YouTube action the kind the user's own words ask for (the AI's guess only fills a gap)."""
+    k = yt_kind(question)
+    for a in acts:
+        if a.get("type") == "youtube":
+            if k:
+                a["kind"] = k
+            elif a.get("kind") not in ("music", "video"):
+                a.pop("kind", None)
+    return acts
 
 
 def _yt_query(q):
@@ -368,11 +396,14 @@ def play_youtube(action):
         webbrowser.open(websearch.youtube_results_url(q))
         return f"Here's YouTube for \"{q}\"! 🔎"
 
+    kind = action.get("kind") if action.get("kind") in ("music", "video") else yt_kind(q)
+
     def go():
-        v, _ = websearch.youtube_pick(q, action.get("order"))
+        v, _ = websearch.youtube_pick(q, action.get("order"), kind)
         webbrowser.open(f"https://www.youtube.com/watch?v={v['id']}" if v else websearch.youtube_results_url(q))
+        websearch.remember_channel(v, kind)
     threading.Thread(target=go, daemon=True, name="youtube").start()
-    return f"Playing \"{q}\" on YouTube! 🎵"
+    return f"Playing \"{q}\" on YouTube! " + ("🎵" if kind == "music" else "📺" if kind == "video" else "▶️")
 
 
 def quick_parse(text, apps, routines=None):

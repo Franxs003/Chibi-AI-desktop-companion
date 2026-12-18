@@ -1605,6 +1605,7 @@ class Nova:
                 data, sources = self.actions.split_sources(data)
                 # output of a command you approved is only shown, never acted on
                 text, acts = self.actions.extract(data) if question else (data, [])
+                self.actions.tag_youtube(question or "", acts)
                 looked, self.looked = self.looked, False
                 if any(a.get("type") == "look_at_screen" for a in acts):
                     if question and not looked:
@@ -2307,6 +2308,7 @@ class Nova:
                 reply = "Sorry, my brain hiccuped. Try again?"
             reply, sources = self.actions.split_sources(reply or "")
             t, acts = self.actions.extract(reply)
+            self.actions.tag_youtube(text, acts)
             self.history.add("📱 " + text, t, sources)
             self.events.put(("phone_reply", (t, acts)))
         threading.Thread(target=work, daemon=True, name="phone-ask").start()

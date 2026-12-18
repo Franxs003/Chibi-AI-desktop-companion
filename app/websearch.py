@@ -1,11 +1,12 @@
 """Free web search for local-model mode (no account or API key): DuckDuckGo's plain HTML page.
 Only the search words are sent - nothing else about you or your PC."""
 import html
+import os
 import re
 import urllib.parse
 import urllib.request
 
-from storage import log
+from storage import log, DATA
 
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ChibiAIDesktopCompanion/1.0"}
 
@@ -91,8 +92,23 @@ def _age_days(text):
     return int(m.group(1)) * per
 
 
+def _seconds(text):
+    """'12:34' / '1:02:03' -> seconds (None if unknown)."""
+    if not text:
+        return None
+    n = 0
+    for part in text.split(":"):
+        n = n * 60 + int(part or 0)
+    return n
+
+
+# what a song upload looks like (as opposed to a video you sit and watch)
+MUSIC_TITLE = (r"(?i)official\s+(music\s+)?video|official\s+audio|official\s+visuali[sz]er|lyrics?\b|lyric\s+video|"
+               r"\baudio\b|\bmv\b|\(feat\.?|\bft\.|\bremix\b|\bcover\b|\bkaraoke\b")
+
+
 def youtube_search(query, newest=False, timeout=10):
-    """[{id, title, channel, views, age_days, live}] from YouTube's public results page ([] if offline/blocked).
+    """[{id, title, channel, views, age_days, live, length, music}] from YouTube's public results page ([] if offline/blocked).
     Only the search words are sent (no account, no key). newest=True asks YouTube to sort by upload date."""
     headers = dict(UA, **{"Accept-Language": "en-US,en;q=0.8",
                           "Cookie": "SOCS=CAI; CONSENT=YES+"})      # skip the EU cookie-consent page
@@ -120,8 +136,14 @@ def youtube_search(query, newest=False, timeout=10):
         age = g(r'"publishedTimeText":\{"simpleText":"([^"]*)"')
         live = ("BADGE_STYLE_TYPE_LIVE_NOW" in chunk or "watching" in views or "upcomingEventData" in chunk
                 or age.lower().startswith("streamed"))
+        channel = _yt_json_str(g(r'"ownerText":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"'))
+        ln = chunk.find('"lengthText"')
+        length = _seconds((re.search(r'"simpleText":"([\d:]+)"', chunk[ln:ln + 600]) or [None, ""])[1]) if ln >= 0 else None
+        music = bool("BADGE_STYLE_TYPE_VERIFIED_ARTIST" in chunk or re.search(r"(?i)vevo|- topic$", channel)
+                     or re.search(MUSIC_TITLE, title)
+                     or (length and length <= 400 and re.match(r"^[^-–|]{2,40}\s[-–]\s[^-–|]{2,60}$", title)))  # "Artist - Song"
         out.append({"id": vid, "title": title, "views": _views(views), "age_days": _age_days(age), "live": live,
-                    "channel": _yt_json_str(g(r'"ownerText":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"'))})
+                    "channel": channel, "length": length, "music": music})
         if len(out) >= 20:
             break
     return out
@@ -147,11 +169,53 @@ ORDER_WORDS = {
 FILLER = r"\b(video|videos|vid|the|a|an|of|from|by|on|youtube|channel|some|stuff|please|el|la|de|del|un|una)\b"
 
 
-def pick_video(query, results, order="best"):
-    """The result a person most likely means. order: best / newest / oldest / popular."""
+CHANNELS = os.path.join(DATA, "youtube_channels.json")
+
+
+def _load_channels():
+    """{channel: {"video": n, "music": n}} - what was played from each channel (stays on this PC)."""
+    import json
+    try:
+        with open(CHANNELS, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def remember_channel(video, kind):
+    import json
+    if not video or not video.get("channel"):
+        return
+    seen = _load_channels()
+    c = seen.setdefault(video["channel"], {"video": 0, "music": 0})
+    c[kind if kind in ("video", "music") else ("music" if video.get("music") else "video")] += 1
+    if len(seen) > 300:            # keep the most played
+        seen = dict(sorted(seen.items(), key=lambda kv: -sum(kv[1].values()))[:300])
+    try:
+        with open(CHANNELS, "w", encoding="utf-8") as f:
+            json.dump(seen, f, ensure_ascii=False, indent=1)
+    except OSError:
+        log.warning("Couldn't save YouTube channels")
+
+
+def pick_video(query, results, order="best", kind=None, known=None):
+    """The result a person most likely means. order: best / newest / oldest / popular.
+    kind: "music" (a song) / "video" (something to watch) / None (unsure). known: channels played before."""
     import math
     if not results:
         return None
+    known = known or {}
+    if not kind:                   # unsure: a channel they usually watch videos from decides
+        fav = [known[r["channel"]] for r in results[:8] if r["channel"] in known]
+        if fav:
+            v, m = sum(c.get("video", 0) for c in fav), sum(c.get("music", 0) for c in fav)
+            kind = "video" if v > m else "music" if m > v else None
+    if kind == "video":            # songs and shorts aren't what "a video" means
+        keep = [r for r in results if not r["music"] and (r["length"] or 999) >= 60]
+        results = keep or results
+    elif kind == "music":
+        keep = [r for r in results if (r["length"] or 0) <= 15 * 60 or re.search(r"(?i)mix|playlist|album|full|hour", query)]
+        results = keep or results
     q = _words(re.sub(FILLER, " ", query, flags=re.I))
     # a channel the query names ("wildhater paranormal" -> WildHater's videos)
     def names(r):                                   # "WildHater" is named by "wild hater" or "wildhater"
@@ -172,6 +236,14 @@ def pick_video(query, results, order="best"):
     def score(r):
         t = _words(r["title"]) | _words(r["channel"])
         s = 3.0 * len(t & rest) / max(1, len(rest)) + (2 if r["channel"] in named else 0)
+        if r["channel"] in known:
+            s += min(2.0, 0.5 + 0.3 * sum(known[r["channel"]].values()))   # a channel they keep coming back to
+        if kind == "music" and r["music"]:
+            s += 2.5
+        if kind == "video" and r["length"] and r["length"] >= 4 * 60:
+            s += 0.8
+        if not kind and r["length"] is not None and r["length"] < 60:
+            s -= 2                                  # a Short is rarely what's meant
         s += math.log10(r["views"] + 10) * (1.5 if order == "popular" else 0.6)
         if r["live"]:
             s -= 6                                  # a live stream or premiere is rarely what's meant
@@ -181,18 +253,19 @@ def pick_video(query, results, order="best"):
     return max(pool, key=score)
 
 
-def youtube_pick(query, order=None):
-    """(video, order used) for what the user asked; order words in the query ('latest', 'first') are understood."""
+def youtube_pick(query, order=None, kind=None):
+    """(video, order used) for what the user asked; order words in the query ('latest', 'first') are understood.
+    kind: "music" / "video" / None."""
     order = order if order in ORDER_WORDS else None
     if not order:
         order = next((o for o, p in ORDER_WORDS.items() if re.search(p, query, re.I)), "best")
     clean = re.sub(ORDER_WORDS.get(order, "$^"), " ", query, flags=re.I)
     clean = re.sub(r"\s+", " ", clean).strip() or query
     results = youtube_search(clean, newest=(order == "newest"))
-    v = pick_video(clean, results, order)
+    v = pick_video(clean, results, order, kind, _load_channels())
     if v:
-        log.info("YouTube %r (%s) -> %s | %s | %s views | %s days | live=%s", query, order, v["id"], v["channel"],
-                 v["views"], v["age_days"], v["live"])
+        log.info("YouTube %r (%s, %s) -> %s | %s | %s views | %s days | %ss | music=%s live=%s", query, order, kind,
+                 v["id"], v["channel"], v["views"], v["age_days"], v["length"], v["music"], v["live"])
     return v, order
 
 
