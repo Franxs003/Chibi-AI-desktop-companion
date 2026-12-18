@@ -39,6 +39,69 @@ def running():
         return False
 
 
+def _processes():
+    """[(pid, parent pid, exe name)] of everything running (Windows)."""
+    import ctypes
+    import ctypes.wintypes as W
+
+    class PE(ctypes.Structure):
+        _fields_ = [("dwSize", W.DWORD), ("cntUsage", W.DWORD), ("th32ProcessID", W.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", W.DWORD), ("cntThreads", W.DWORD),
+                    ("th32ParentProcessID", W.DWORD), ("pcPriClassBase", ctypes.c_long), ("dwFlags", W.DWORD),
+                    ("szExeFile", ctypes.c_wchar * 260)]
+    k32 = ctypes.windll.kernel32
+    k32.CreateToolhelp32Snapshot.restype = W.HANDLE
+    snap = k32.CreateToolhelp32Snapshot(2, 0)
+    out, e = [], PE()
+    e.dwSize = ctypes.sizeof(PE)
+    ok = k32.Process32FirstW(snap, ctypes.byref(e))
+    while ok:
+        out.append((e.th32ProcessID, e.th32ParentProcessID, e.szExeFile.lower()))
+        ok = k32.Process32NextW(snap, ctypes.byref(e))
+    k32.CloseHandle(snap)
+    return out
+
+
+def _headless_servers():
+    """Ollama servers started with no console at all (older versions of this app did that). Every time such a
+    server loads a model, Windows opens a terminal window for each loader for a moment and steals focus."""
+    if os.name != "nt":
+        return []
+    procs = _processes()
+    names = {pid: name for pid, _, name in procs}
+    has_console = {ppid for _, ppid, name in procs if name == "conhost.exe"}
+    return [pid for pid, ppid, name in procs if name == "ollama.exe" and pid not in has_console
+            and names.get(ppid) != "ollama app.exe"]        # the official tray app starts it properly
+
+
+def _start_server(exe):
+    # CREATE_NO_WINDOW gives Ollama a hidden console that its model loaders share. (DETACHED_PROCESS gave it
+    # none, so each loader opened its own visible terminal window.)
+    subprocess.Popen([exe, "serve"], creationflags=NO_WINDOW, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def fix_flashing(wait=15):
+    """Restart an Ollama server that would flash terminal windows, while no model is loaded. True if restarted."""
+    bad = _headless_servers()
+    exe = ollama_exe()
+    if not bad or not exe:
+        return False
+    try:
+        if json.loads(urllib.request.urlopen(OLLAMA + "/api/ps", timeout=3).read()).get("models"):
+            return False                                       # busy right now; try again next start
+    except Exception:
+        return False
+    for pid in bad:
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=NO_WINDOW)
+    import time
+    for _ in range(20):
+        if not running():
+            break
+        time.sleep(0.25)
+    log.info("Restarted Ollama without a console (was flashing terminal windows)")
+    return ensure_running(wait)
+
+
 def ensure_running(wait=15):
     """Start Ollama's server in the background if it's installed but not running. True if it's up."""
     if running():
@@ -47,8 +110,7 @@ def ensure_running(wait=15):
     if not exe:
         return False
     try:
-        subprocess.Popen([exe, "serve"], creationflags=NO_WINDOW | getattr(subprocess, "DETACHED_PROCESS", 0),
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        _start_server(exe)
     except OSError as e:
         log.warning("Couldn't start Ollama: %r", e)
         return False

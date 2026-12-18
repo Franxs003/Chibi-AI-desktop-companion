@@ -458,7 +458,8 @@ class Nova:
         backend = self.cfg.get("ai_backend", "claude")
         if backend != "claude" and "11434" in (self.cfg.get("local_url") or "11434"):
             import modelpicker      # start Ollama in the background if it isn't running yet
-            threading.Thread(target=modelpicker.ensure_running, daemon=True).start()
+            threading.Thread(target=lambda: modelpicker.ensure_running() and modelpicker.fix_flashing(),
+                             daemon=True).start()
         brain.use_local(backend, self.cfg.get("local_url", "") if backend != "claude" or self.usage.limit else "",
                         self.cfg.get("local_model", ""), self.cfg.get("local_key", ""))
         brain.local_web = bool(self.cfg.get("local_web", True))
@@ -804,6 +805,43 @@ class Nova:
         except tk.TclError:
             return False
 
+    def show_quietly(self, win):
+        """Show a window WITHOUT taking focus from the app in front (your game keeps the keyboard and mouse)."""
+        if os.name != "nt":
+            win.deiconify()
+            return
+        win.update_idletasks()
+        hwnd = user32.GetParent(win.winfo_id()) or win.winfo_id()
+        GWL_EXSTYLE, WS_EX_NOACTIVATE = -20, 0x08000000
+        user32.SetWindowLongW(hwnd, GWL_EXSTYLE, user32.GetWindowLongW(hwnd, GWL_EXSTYLE) | WS_EX_NOACTIVATE)
+        user32.ShowWindow(hwnd, 4)                      # SW_SHOWNOACTIVATE
+        user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)    # topmost, no move/size/activate
+
+    def fullscreen_app_in_front(self):
+        """Is another app covering a whole monitor (a game, a video)? Then don't steal focus."""
+        if os.name != "nt":
+            return False
+        try:
+            fg = user32.GetForegroundWindow()
+            pid = ctypes.c_ulong()
+            user32.GetWindowThreadProcessId(fg, ctypes.byref(pid))
+            if not fg or pid.value == os.getpid():
+                return False
+            r = ctypes.wintypes.RECT()
+            user32.GetWindowRect(fg, ctypes.byref(r))
+            mon = user32.MonitorFromWindow(fg, 2)
+
+            class MI(ctypes.Structure):
+                _fields_ = [("cbSize", ctypes.c_ulong), ("rcMonitor", ctypes.wintypes.RECT),
+                            ("rcWork", ctypes.wintypes.RECT), ("dwFlags", ctypes.c_ulong)]
+            mi = MI()
+            mi.cbSize = ctypes.sizeof(MI)
+            user32.GetMonitorInfoW(mon, ctypes.byref(mi))
+            m = mi.rcMonitor
+            return r.left <= m.left and r.top <= m.top and r.right >= m.right and r.bottom >= m.bottom
+        except Exception:
+            return False
+
     def open_entry(self, by_voice=False):
         if self.entry_win or self.approve_win or self.thinking():
             return
@@ -814,6 +852,8 @@ class Nova:
         self.busy = True
         self.say("Yes? I'm listening~" if by_voice else "Yes? What should I look up?", 60)
         win = tk.Toplevel(self.root)
+        if by_voice:
+            win.withdraw()                  # shown below without taking focus
         win.overrideredirect(True)
         win.attributes("-topmost", True)
         win.config(bg="#c15f3c")
@@ -850,6 +890,16 @@ class Nova:
             user32.SetForegroundWindow(hwnd)
             win.focus_force()
             ent.focus_set()
+        if by_voice:
+            # you're talking, not typing: your game keeps focus. Click the box to type instead.
+            self.show_quietly(win)
+
+            def click_to_type(_=None):
+                hwnd = user32.GetParent(win.winfo_id()) or win.winfo_id()
+                user32.SetWindowLongW(hwnd, -20, user32.GetWindowLongW(hwnd, -20) & ~0x08000000)
+                grab_focus()
+            ent.bind("<Button-1>", click_to_type, add="+")
+            return
         win.after(50, grab_focus)
         win.after(300, grab_focus)
 
@@ -2176,7 +2226,8 @@ class Nova:
         if self.chat_win:
             try:
                 self.chat_win.deiconify()
-                self.chat_win.entry.focus_force()
+                if not self.fullscreen_app_in_front():
+                    self.chat_win.entry.focus_force()
                 return
             except tk.TclError:
                 pass
@@ -2212,7 +2263,8 @@ class Nova:
         win.box, win.entry = box, entry
         self.chat_win = win
         self.beside(win)
-        entry.focus_force()
+        if not self.fullscreen_app_in_front():
+            entry.focus_force()
         self.chat_add(self.name, "Let's talk! Type here, or just speak after I answer — I'll keep listening. "
                                  "Say \"bye\" when you're done~")
 
