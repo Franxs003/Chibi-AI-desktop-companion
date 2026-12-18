@@ -19,7 +19,7 @@ CATALOG = [
     ("qwen3:14b", 9.3, 10.5, 8, "Smartest mid-size", "Great answers and reasoning."),
     ("qwen3:30b", 19.0, 20.0, 9, "Big brain", "Much smarter. Only a small part works at a time, so it stays usable."),
 ]
-TESTED = {"qwen3.5:4b": "34/34", "qwen2.5-coder:14b": "34/34"}     # tests/local_ai_eval.py results
+TESTED = {"qwen3:8b": "34/34", "qwen3.5:4b": "34/34", "qwen2.5-coder:14b": "34/34"}     # tests/local_ai_eval.py results
 
 
 def _run(cmd, timeout=10):
