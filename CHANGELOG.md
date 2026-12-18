@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+- Less FPS cost in games: while a fullscreen game is in front the character redraws at about 12 fps instead of 30, skips redraws when nothing changed, and only moves back on top when the game has actually covered her.
 - "Restart" in her right-click menu and the tray icon: she closes and comes back by herself (e.g. after changing settings).
 - qwen3:1.7b is the first choice for the gaming brain: 34/34 on the command test, 1.6 GB of video memory, ~1.7 s from a cold start and ~0.2 s per reply. Listed in the model picker as "Tiny and quick".
 - Timers and reminders are only set when you mention a time ("what is 25 times 4" is no longer a 100-second timer).

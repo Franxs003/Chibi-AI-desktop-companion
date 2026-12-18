@@ -86,6 +86,18 @@ def keep_on_top(hwnd):
     user32.SetWindowPos(ctypes.c_void_p(hwnd), ctypes.c_void_p(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
 
 
+def covered_by(hwnd, other):
+    """Is `other` above `hwnd` in the window stack? (Walks up from hwnd; cheap, no redraw.)"""
+    w = hwnd
+    for _ in range(300):
+        w = user32.GetWindow(ctypes.c_void_p(w), 3)      # GW_HWNDPREV: the window just above
+        if not w:
+            return False
+        if w == other:
+            return True
+    return True                                         # very deep stack: assume we need to rise
+
+
 class Sprites:
     """PNG character: characters/<name>/<state>.png (missing states fall back to idle.png).
     Images face forward/right; walking left uses a mirrored copy."""
@@ -2642,6 +2654,13 @@ class Nova:
                 d.text((bx1 + bw - 12 - d.textlength(label, font=self.font_small), by2 - 18), label,
                        font=self.font_small, fill=(193, 95, 60, 255))
             self.bubble_bottom = by2 + 11
+        # Skip the redraw when nothing changed: every blit makes Windows recompose the
+        # screen over whatever is running, which games feel as lost FPS.
+        key = (self.x, self.y)
+        data = frame.tobytes()
+        if key == getattr(self, "_last_blit_pos", None) and data == getattr(self, "_last_blit", None):
+            return
+        self._last_blit_pos, self._last_blit = key, data
         self._layered.blit(self.hwnd, frame, self.x, self.y)
 
     def render(self, now):
@@ -2668,12 +2687,16 @@ class Nova:
             own = user32.GetParent(self.root.winfo_id()) or self.root.winfo_id()
             in_game = fullscreen_app_running({self.root.winfo_id(), own})
             hide = in_game and self.cfg.get("hide_in_fullscreen", False)
-            # games grab the top spot too, so push back more often while one is in front
+            # Re-asserting "topmost" makes Windows recompose the screen, which costs games FPS
+            # (it can knock them off their fastest display path). In a game, only push back
+            # on top when the game has really covered her, and check at most once a second.
             if (not hide and not getattr(self, "menu_open", False) and not self.dropdown_open()
-                    and now - getattr(self, "_last_top", 0) > (0.2 if in_game else 0.5)):
+                    and now - getattr(self, "_last_top", 0) > (1.0 if in_game else 0.5)):
                 self._last_top = now
-                keep_on_top(own)
-                self.raise_popups()
+                fg = user32.GetForegroundWindow()
+                if not in_game or covered_by(own, fg):
+                    keep_on_top(own)
+                    self.raise_popups()
             if hide != self.auto_hidden:
                 self.auto_hidden = hide
                 self.root.withdraw() if hide else self.root.deiconify()
@@ -2703,7 +2726,8 @@ class Nova:
             print("selftest ok, state:", self.state)
             self.root.destroy()
             return
-        self.root.after(33, self.tick)
+        # ~30 fps normally; ~12 fps while a game is in front, so she costs it less
+        self.root.after(int(self.cfg.get("game_frame_ms", 80)) if self.in_game else 33, self.tick)
 
 
 if __name__ == "__main__":
