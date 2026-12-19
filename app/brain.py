@@ -274,6 +274,8 @@ class Brain:
         import threading
         slow_after = getattr(self, "slow_after", 12)
         limit = getattr(self, "local_timeout", 30)
+        if getattr(self, "gaming", False):
+            limit = min(limit, 15)               # the game is holding the graphics card: don't wait long
         note = threading.Timer(slow_after, lambda: self.on_slow and self.on_slow(self.local.model))
         note.daemon = True
         note.start()

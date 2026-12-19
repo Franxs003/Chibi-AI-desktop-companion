@@ -282,17 +282,37 @@ def pick_video(query, results, order="best", kind=None, known=None):
     return max(pool, key=score)
 
 
+PLAYED = []                 # video ids picked recently, newest last (for "a different one")
+LAST_QUERY = [""]
+ANOTHER = re.compile(r"\b(another|a different|different|other|next|new one|not that one|not the same|otro|otra|"
+                     r"distinto|distinta|diferente|siguiente)\b", re.I)
+ANOTHER_FILLER = re.compile(r"\b(but|it|needs? to be|has to be|should be|one|from|of|by|de|del|pero|que sea|uno|una|"
+                    r"another|a different|different|other|next|new|not that|not the same|otro|otra|distinto|"
+                    r"distinta|diferente|siguiente|video|vídeo|videos|please|por favor)\b", re.I)
+
+
 def youtube_pick(query, order=None, kind=None):
     """(video, order used) for what the user asked; order words in the query ('latest', 'first') are understood.
-    kind: "music" / "video" / None."""
+    kind: "music" / "video" / None. "a different one from X" skips what she already played."""
+    query = str(query)
+    avoid = set()
+    if ANOTHER.search(query):
+        avoid = set(PLAYED[-15:])
+        rest = re.sub(r"\s+", " ", ANOTHER_FILLER.sub(" ", query)).strip(" ,.!?")
+        query = rest if len(rest) >= 3 else (LAST_QUERY[0] or query)
     order = order if order in ORDER_WORDS else None
     if not order:
         order = next((o for o, p in ORDER_WORDS.items() if re.search(p, query, re.I)), "best")
     clean = re.sub(ORDER_WORDS.get(order, "$^"), " ", query, flags=re.I)
     clean = re.sub(r"\s+", " ", clean).strip() or query
     results = youtube_search(clean, newest=(order == "newest"))
+    if avoid:
+        results = [r for r in results if r.get("id") not in avoid] or results
     v = pick_video(clean, results, order, kind, _load_channels())
+    LAST_QUERY[0] = clean
     if v:
+        PLAYED.append(v["id"])
+        del PLAYED[:-50]
         log.info("YouTube %r (%s, %s) -> %s | %s | %s views | %s days | %ss | music=%s live=%s", query, order, kind,
                  v["id"], v["channel"], v["views"], v["age_days"], v["length"], v["music"], v["live"])
     return v, order

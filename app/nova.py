@@ -2694,6 +2694,9 @@ class Nova:
                 reply = "Sorry, my brain hiccuped. Try again?"
             reply, sources = self.actions.split_sources(reply or "")
             t, acts = self.actions.extract(reply)
+            if not t.strip() and not acts:
+                log.info("Phone answer came back empty (raw: %r)", (reply or "")[:300])
+                t = "Hmm, I lost my words there 😅 Could you ask me again?"
             self.actions.tag_youtube(text, acts)
             self.history.add("📱 " + text, t, sources)
             self.events.put(("phone_reply", (t, acts, send, allowed)))

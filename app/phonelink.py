@@ -245,7 +245,10 @@ class PhoneLink:
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.end_headers()
-                self.wfile.write(data)
+                try:
+                    self.wfile.write(data)
+                except (ConnectionError, OSError):
+                    pass                     # the phone closed the page or lost signal mid-reply
 
             def _json(self):
                 n = int(self.headers.get("Content-Length") or 0)
@@ -311,6 +314,12 @@ class PhoneLink:
                 return self._send(404, {"error": "unknown"})
 
         class Server(http.server.ThreadingHTTPServer):
+            def handle_error(self, request, client_address):
+                import sys as _sys
+                if isinstance(_sys.exc_info()[1], (ConnectionError, TimeoutError)):
+                    return                   # dropped phone connections are expected; don't fill the log
+                log.warning("Phone link request failed", exc_info=True)
+
             daemon_threads = True
 
         try:

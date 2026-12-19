@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- YouTube: "a different one", "another one" or "otro vídeo de…" now skips videos she already played and reuses your last search instead of searching for the whole sentence.
+- Phone page: she never sends an empty reply; dropped phone connections no longer fill the log with errors.
+- While gaming she gives up on a stuck local model after 15 seconds instead of 30, so Claude or the small model answers sooner.
+
 - She no longer drops your town into every reply: your location is only used for weather, local places and "near me" questions.
 - Phone page: a language button next to the 🎤 (Auto / EN / ES) so the phone's speech recognition listens for the language you're actually speaking.
 
