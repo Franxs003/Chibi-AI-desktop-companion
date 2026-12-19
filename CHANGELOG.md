@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- No more FPS dip when alt-tabbing out of a game: her unprompted AI comments now wait until the game is closed (they used to load a model onto the graphics card as soon as the game left the front).
 - Offline library: put Kiwix `.zim` files (e.g. English Wikipedia, Stack Exchange sites, game wikis) in the `library` folder and her local model answers fact questions from them, offline. Needs the optional `libzim` package (GPL-3.0, not bundled in the installer yet - licensing to be decided before a release). The answer tag shows "📚 library".
 - Local answers no longer show made-up "SOURCE:" links.
 

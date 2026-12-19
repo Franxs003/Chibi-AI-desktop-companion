@@ -469,7 +469,15 @@ class Brain:
         if self.mode == "claude" and self.over_limit and self.over_limit():
             return None
         if self.mode != "claude":
-            text = self._local(system, prompt, max_tokens=60, timeout=90)
+            small = self.small_model() if getattr(self, "gaming", False) else ""
+            normal = self.local.model if self.local else ""
+            if small and self.local:
+                self.local.model = small                    # a game is open: never the heavy model
+            try:
+                text = self._local(system, prompt, max_tokens=60, timeout=90)
+            finally:
+                if self.local:
+                    self.local.model = normal
             if text is None and self.mode == "local":
                 return None
         else:

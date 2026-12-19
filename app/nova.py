@@ -2170,6 +2170,7 @@ class Nova:
         now = time.time()
         gap = float(self.cfg.get("smart_comment_minutes", 20)) * 60
         if (not self.cfg.get("smart_comments", True) or self.game_mode or self.hidden or self.busy or self.focused()
+                or getattr(self, "gaming", False)          # game still open (even alt-tabbed): no model on its GPU
                 or getattr(self, "smart_pending", False) or now - getattr(self, "last_smart", self.t0 - gap + 120) < gap):
             return False
         self.smart_pending = True
