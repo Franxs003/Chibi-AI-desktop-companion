@@ -90,6 +90,28 @@ def _drop_unasked(question, reply):
                      r"o'?clock|tonight|tomorrow|later|in an? |at \d|\d+ ?(am|pm)|minutos?|segundos?|horas?|"
                      r"recu[eé]rda|av[ií]same|alarma)", question, re.I):
         drop += ["timer", "reminder"]            # "what is 25 times 4" isn't a 100-second timer
+    elif (re.match(r"(?i)\s*(how|what|why|who|is|are|does|do|cu[aá]nt[oa]s?|qu[eé]|c[oó]mo)\b", question)
+          and not re.search(r"(?i)\b(set|start|remind|timer|alarm|wake|tell me|av[ií]same|recu[eé]rda|pon)\b", question)):
+        drop += ["timer", "reminder"]            # "how many hours is 300 minutes?" is a question, not a timer
+    if not re.search(r"(?i)\b(play|put|throw|pon|ponme|watch|listen|hear|youtube|yt|song|songs|music|video|videos|"
+                     r"trailer|clip|stream|mix|playlist|show me|ver|v[ií]deos?|escuchar|canci[oó]n|m[uú]sica|"
+                     r"upload|episode|vlog|gameplay|soundtrack|ost)\b", question):
+        drop.append("youtube")                   # "who wrote romeo and juliet?" isn't a request for a video
+    if not re.search(r"(?i)\b(pause|resume|play|skip|next|previous|prev|back|volume|louder|quieter|loud|quiet|"
+                     r"mute|unmute|sound|track|song|music|stop|sube|baja|pausa|siguiente|anterior|silencio)", question):
+        drop.append("media")                     # "i just beat a boss" isn't "pause my music"
+    if not re.search(r"(?i)\b(type|write|send|post|say|message|reply|tell \w+ (on|in)|escribe|manda|env[ií]a|"
+                     r"contesta)\b", question):
+        drop.append("type_text")                 # never type into an app unless asked to
+    if not re.search(r"(?i)\b(open|launch|start|run|fire|boot|load|play|get \w+ running|abre|abrir|inicia|"
+                     r"lanza|ejecuta|juega)\b", question):
+        drop.append("open_app")
+    if not re.search(r"(?i)\b(screen|see|look|this|that|what'?s on|pantalla|mira|ves|showing|window|game|playing)\b",
+                     question):
+        drop.append("look_at_screen")
+        if re.search(r"(?i)\b(pc|computer|ordenador|cpu|ram|memory|temps?|temperature|disk|gpu)\b", question) \
+                and '"pc_health"' not in reply:
+            reply += '\nACTION: {"type": "pc_health"}'     # it meant "check how the PC is doing"
     if not drop:
         return reply
     return "\n".join(l for l in reply.splitlines()
