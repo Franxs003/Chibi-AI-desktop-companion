@@ -24,7 +24,8 @@ WEB_HINT = re.compile(r"\b(weather|forecast|news|latest|today|tonight|tomorrow|t
                      # game help lives online: builds, guides, tier lists, wikis
                      r"builds?|loadouts?|guides?|walkthrough|tier ?list|meta|wiki|reddit|best (?:mods?|weapons?|"
                      r"gear|settings)|gu[ií]as?)\b"
-                     r"|\b[\w-]+\.(?:gg|com|net|org|io|wiki|tv|fandom)\b", re.I)
+                     r"|\b[\w-]+\.(?:gg|com|net|org|io|wiki|tv|fandom)\b"
+                     r"|\b(?:get|find|give|show) me an? (?:bill|bild|built) for\b", re.I)   # "build", misheard
 CODE_ASKED = re.compile(r"(?i)\b(code|script|program|python|java|json|html|css|function|command|regex|sql|mod)\b")
 LOCAL_RULES = ("\nYou can't browse the web yourself. If answering a QUESTION needs current or online information (news, "
                "weather, prices, scores, release dates, anything after your training), reply with exactly NEED_WEB and "
@@ -520,6 +521,12 @@ class Brain:
             if reply and self.mode == "hybrid" and "```" in reply and not CODE_ASKED.search(question):
                 log.info("Local reply looked made up (code nobody asked for); asking Claude instead")
                 reply = None                                   # small models sometimes invent "tool code"
+            if reply and self.mode == "hybrid" and "ACTION" in reply.upper():
+                import actions as _acts
+                said, did = _acts.extract(reply)
+                if not did and not said.strip():
+                    log.info("Local reply was only an unknown action (%s); asking Claude instead", reply[:120])
+                    reply = None                               # e.g. an invented "file_explorer" action
             if reply:
                 reply = _drop_unasked(question, reply)
             if reply is not None and NEED_WEB not in reply:

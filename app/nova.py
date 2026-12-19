@@ -1720,6 +1720,9 @@ class Nova:
                 if question:
                     note = self.actions.extract(self.actions.split_sources(full)[0])[0] if code else text
                     self.history.add(question, note or "(did it)", sources)
+                if not text and not acts and re.search(r"(?i)ACTION\s*:", data):
+                    log.info("Dropped an action she can't do: %s", data[:200])
+                    text = "Hmm, I'm not sure how to do that one yet~ Could you ask me another way?"
                 self.chat_add(self.name, text or data)
                 if acts:
                     self.do_actions(text, acts)
