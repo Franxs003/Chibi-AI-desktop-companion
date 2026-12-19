@@ -9,6 +9,7 @@ import html
 import os
 import re
 import threading
+import time
 
 from storage import log
 
@@ -44,6 +45,8 @@ class Library:
         try:
             from libzim.reader import Archive
             for p in sorted(glob.glob(os.path.join(folder, "*.zim")), key=os.path.getsize, reverse=True):
+                if time.time() - os.path.getmtime(p) < 180:
+                    continue                                     # still downloading
                 try:
                     a = Archive(p)
                     if a.has_fulltext_index:
@@ -62,8 +65,18 @@ class Library:
         if b.startswith("wikipedia"):
             return "Wikipedia"
         if "stackexchange" in b:
-            return {"gaming": "Arqade"}.get(b.split(".")[0], b.split(".")[0].title() + " Q&A")
-        return re.sub(r"[_.](?:en|all|maxi|nopic|mini|full|\d{4}-\d\d).*$", "", b).replace("_", " ").title()
+            return {"gaming": "Arqade", "superuser": "Super User", "rpg": "RPG Q&A",
+                    "gamedev": "Game Dev Q&A"}.get(b.split(".")[0], b.split(".")[0].title() + " Q&A")
+        known = {"superuser": "Super User", "wiktionary": "Wiktionary", "wikivoyage": "Wikivoyage",
+                 "bulbagarden": "Bulbapedia", "stardewvalleywiki": "Stardew Valley Wiki",
+                 "wiki.leagueoflegends": "League of Legends Wiki", "bindingofisaacrebirth": "Binding of Isaac Wiki",
+                 "survivors": "Vampire Survivors Wiki", "riskofrain2": "Risk of Rain 2 Wiki"}
+        for k, v in known.items():
+            if b.startswith(k):
+                return v
+        b = re.sub(r"[_.](?:en|all|maxi|nopic|mini|full|\d{4}-\d\d).*$", "", b)
+        b = re.sub(r"^wiki\.|\.wiki(?:\.gg)?$|wiki$|\.com$", "", b).replace("_", " ").replace(".", " ").strip()
+        return b.title() + " Wiki"
 
     def wants(self, question):
         return self.ok and bool(FACT_Q.search(question)) and not NOT_FACT.search(question)
@@ -105,32 +118,48 @@ class Library:
                 continue
         return out[:n]
 
-    def lookup(self, question, budget=MAX_NOTES):
-        """Short notes for a question from the best articles, or "" if nothing fits."""
+    # libraries that only fit some questions
+    ONLY_IF = {"Wiktionary": re.compile(r"(?i)\b(mean|meaning|define|definition|word|synonym|spell|pronounce)"),
+               "Wikivoyage": re.compile(r"(?i)\b(travel|trip|visit|vacation|holiday|tourist|sightseeing)"),
+               "Cooking Q&A": re.compile(r"(?i)\b(cook|bake|recipe|food|eat|kitchen|oven|fry|boil)")}
+
+    def lookup(self, question, budget=MAX_NOTES, keep=3):
+        """Short notes for a question from the best articles across all libraries, or "" if nothing fits."""
         if not self.ok:
             return ""
         words = [w for w in re.findall(r"[\w'+-]+", question.lower()) if w not in STOP and len(w) > 1]
         if not words:
             return ""
-        notes, used = [], 0
+        q = question.lower()
+        found = []                                               # (score, library, title, paras)
         with self.lock:                                          # libzim archives aren't shared across threads
             for name, a in self.zims:
-                for title, paras in self._articles(name, a, words, 2 if name == "Wikipedia" else 1):
+                gate = self.ONLY_IF.get(name)
+                if gate and not gate.search(question):
+                    continue
+                named = any(w in q for w in name.lower().replace("q&a", "").split() if len(w) > 3)
+                for title, paras in self._articles(name, a, words, 1 if not named and name != "Wikipedia" else 2):
                     if not paras:
                         continue
                     head = (title + " " + paras[0][:600]).lower()
-                    if sum(w in head for w in words) < max(1, (len(words) + 1) // 2):
+                    cover = sum(w in head for w in words)
+                    if cover < max(1, (len(words) + 1) // 2):
                         continue                                   # off-topic hit (most words missing up top)
-                    hits = [p for p in paras[1:40] if sum(w in p.lower() for w in words) >= max(1, len(words) // 2)]
-                    body = " ".join([paras[0]] + hits[:3])           # the intro plus the most relevant parts
-                    room = min(budget - used, 1100)
-                    if room < 200:
-                        break
-                    body = body[:room].rsplit(" ", 1)[0]
-                    notes.append(f"[{name}: {title}] {body}")
-                    used += len(body)
+                    score = cover + 2 * sum(w in title.lower() for w in words) + (3 if named else 0)
+                    found.append((score, name, title, paras))
+        found.sort(key=lambda f: -f[0])
+        notes, used = [], 0
+        for _, name, title, paras in found[:keep]:
+            hits = [p for p in paras[1:40] if sum(w in p.lower() for w in words) >= max(1, len(words) // 2)]
+            body = " ".join([paras[0]] + hits[:3])               # the intro plus the most relevant parts
+            room = min(budget - used, 1100)
+            if room < 200:
+                break
+            body = body[:room].rsplit(" ", 1)[0]
+            notes.append(f"[{name}: {title}] {body}")
+            used += len(body)
         if notes:
-            log.info("Library: %d note(s) for %r", len(notes), question[:60])
+            log.info("Library: %s for %r", ", ".join(n.split("]")[0][1:] for n in notes), question[:60])
         return "\n".join(notes)
 
 
