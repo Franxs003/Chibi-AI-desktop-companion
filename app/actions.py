@@ -236,6 +236,14 @@ def _quick_jarvis(t):
     if re.match(r"^(how(s| is) my (pc|computer|laptop)( doing)?|(pc|computer|system) (health|status|report|check)|"
                 r"check (on )?(my )?(pc|computer)( health)?|is my (pc|computer) (ok|okay|alright))$", t):
         return {"type": "pc_health"}
+    # "type a message on discord" (no text yet): she asks what to say, reads it back, sends on "yes"
+    m = re.match(r"^(?:can you |could you |please )?(?:type|write|send|post|escribe|escribir|manda|mandar|envia|enviar)"
+                 r"(?: me)?(?: a| an| un| some)? (?:message|msg|something|text|mensaje|algo)"
+                 r"(?: for me| por mi)? (?:on|in|into|to|en|por|a) (?:the |my |el )?(" +
+                 "|".join(map(re.escape, sorted(set(CHAT_APPS) | {k for k in KNOWN_APPS}, key=len, reverse=True))) +
+                 r")(?: chat| app)?(?: for me| please| por favor)?$", t)
+    if m:
+        return {"type": "compose", "app": m.group(1)}
     # "type on discord, hey guys" / "send on discord: gg" / "escribe en discord hola" (app first, then the message)
     m = re.match(r"^(type|write|send|post|say|escribe|manda|envia)(?: a message| this| un mensaje)? (?:on|in|into|to|en|por) "
                  r"(?:the |my |el )?(" + "|".join(map(re.escape, sorted(set(CHAT_APPS) | {k for k in KNOWN_APPS}, key=len,
@@ -677,7 +685,7 @@ MEDIA_TYPES = {"volume_up", "volume_down", "mute", "play_pause", "next", "previo
 KNOWN = set(re.findall(r"(?:^|\|)\s*([a-z_]+)(?=[\s(|]|$)", ACTION_HELP.split("Example:")[0], re.M)) | {
     "time", "song", "reminders", "bond", "streak", "clip_last", "flashcards_due", "watchlist", "check_games", "help",
     "news", "briefing", "history", "settings", "rps", "feed", "mute_game", "stop_coding", "undo_code",
-    "open_code_folder", "clipboard", "screen", "files", "move_me", "good_night", "good_morning"}
+    "open_code_folder", "clipboard", "screen", "files", "move_me", "good_night", "good_morning", "compose"}
 
 
 def _fix(a):

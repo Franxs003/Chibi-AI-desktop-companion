@@ -1154,7 +1154,7 @@ class Nova:
         self.asked_by_voice = by_voice
         self.ctl.followup_until = 0
         question = q
-        if self.video_list(q):
+        if self.compose_step(q) or self.video_list(q):
             self.busy = False
             self.set_state("idle")
             return
@@ -1464,6 +1464,13 @@ class Nova:
                     reply("I couldn't switch the sound device~")
             threading.Thread(target=work, daemon=True).start()
             return ""
+        if kind == "compose":
+            if reply != self.later:
+                return "I can only type when you're at the PC~"
+            app = str(a.get("app") or "discord").strip()
+            self.compose = {"stage": "text", "app": app, "text": "", "until": time.time() + 60}
+            self.ctl.followup_until = time.time() + 45        # just say the message, no wake word
+            return f"Okay! What should I write on {app.title()}? 💬"
         if kind == "type_text":
             text = str(a.get("text") or "").strip()[:3000]
             target = str(a.get("app") or "").strip()
@@ -2768,6 +2775,49 @@ class Nova:
     PICK_WORDS = {"one": 1, "first": 1, "uno": 1, "primero": 1, "two": 2, "second": 2, "dos": 2, "segundo": 2,
                   "three": 3, "third": 3, "tres": 3, "tercero": 3, "four": 4, "fourth": 4, "cuatro": 4, "cuarto": 4,
                   "five": 5, "fifth": 5, "cinco": 5, "quinto": 5}
+
+    YES = re.compile(r"^(?:yes|yeah|yep|yup|sure|ok|okay|send|send it|do it|go|go ahead|si|sí|dale|vale|"
+                     r"envíalo|envialo|mándalo|mandalo|claro)(?: (?:please|send it|por favor|envíalo|envialo))?[.!]*$", re.I)
+    NO = re.compile(r"^(?:no|nope|nah|cancel|stop|don'?t|don'?t send(?: it)?|never ?mind|forget it|cancela|"
+                    r"cancelar|olvídalo|olvidalo|no lo (?:envíes|envies|mandes))[.!]*$", re.I)
+    REDO = re.compile(r"^(?:change it|edit it|redo|again|let me (?:redo|change) it|say it again|"
+                      r"cámbialo|cambialo|otra vez|de nuevo)[.!]*$", re.I)
+
+    def compose_step(self, q):
+        """The talk-through message: 'type a message on discord' -> she asks what to say -> reads it back
+        -> 'yes' sends it, 'no' cancels, 'change it' asks again."""
+        c = getattr(self, "compose", None)
+        if not c:
+            return False
+        if time.time() > c["until"]:
+            self.compose = None
+            return False
+        t = re.sub(r"(?i)^(?:hey |ok |okay )?(?:%s)[,!.]? " % re.escape(self.name), "", q.strip()).strip()
+        app = c["app"].title()
+        if self.NO.match(t):
+            self.compose = None
+            self.say("Okay, I won't send it~", 3)
+            return True
+        if c["stage"] == "text":
+            if not t:
+                return False
+            c.update(stage="confirm", text=t, until=time.time() + 60)
+            self.ctl.followup_until = time.time() + 40
+            self.say(f"Send this on {app}?\n\"{t}\"\nSay yes to send, no to cancel, or \"change it\"~", 40)
+            return True
+        if self.REDO.match(t):
+            c.update(stage="text", text="", until=time.time() + 60)
+            self.ctl.followup_until = time.time() + 45
+            self.say("Okay, what should it say instead?", 6)
+            return True
+        if self.YES.match(t):
+            self.compose = None
+            out = self.app_action({"type": "type_text", "app": c["app"], "text": c["text"], "send": True})
+            self.say(out or "Sent! ✨", 4)
+            return True
+        self.ctl.followup_until = time.time() + 30
+        self.say(f"Should I send it on {app}? Say yes or no~", 6)
+        return True
 
     def video_list(self, text, send=None):
         """'look for videos of X' -> a numbered list of 5; then 'number 2' / 'el 2' plays that one.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Talk-through messages: say "type a message on Discord" (or WhatsApp, Telegram…, also "escribe un mensaje en Discord"). She asks what to write and listens without the wake word, reads it back, and only sends it when you say "yes" ("no" cancels, "change it" lets you say it again). Works while you play: she types in Discord and puts you back in your game.
+
 - Night mode now only switches on and off when you tell her ("good night" / "good morning", "night mode off", or the Modes menu). It no longer switches itself off when you use the PC or play in the daytime, and at bedtime she only suggests it. The old automatic behaviour is still there with `night_auto` / `night_auto_off` in her settings file.
 
 - Her right-click menu is now short and grouped XP-style: Chat, Fun, Productivity, PC, Modes and Settings open sub-menus; Ask, Stop thinking, Hide, Restart and Quit stay on top.
