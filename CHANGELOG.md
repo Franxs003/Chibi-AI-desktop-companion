@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.1.0
+
 - "Play some videos of X" / "pon unos vídeos de X" (PC and phone) shows the numbered list instead of playing one video.
 - Misheard channel names are matched to channels she has played before ("will heater" → WildHater, "Megaglowem" → MegaGlowen), on the PC and the phone.
 
