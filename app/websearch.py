@@ -291,10 +291,46 @@ ANOTHER_FILLER = re.compile(r"\b(but|it|needs? to be|has to be|should be|one|fro
                     r"distinta|diferente|siguiente|video|vídeo|videos|please|por favor)\b", re.I)
 
 
+def fix_names(query):
+    """Misheard channel names -> the channels she has played: 'will heater' -> WildHater, 'Megaglowem' -> MegaGlowen."""
+    import difflib
+    names = [c for c in _load_channels() if len(re.sub(r"\W", "", c)) >= 5]
+    if not names:
+        return query
+    words = query.split()
+    i, out = 0, []
+    while i < len(words):
+        best = None
+        for n in (3, 2, 1):
+            gram = words[i:i + n]
+            if len(gram) < n:
+                continue
+            g = re.sub(r"\W", "", "".join(gram)).lower()
+            if len(g) < 5:
+                continue
+            for c in names:
+                cc = re.sub(r"\W", "", c).lower()
+                if abs(len(cc) - len(g)) > 3:
+                    continue
+                r = difflib.SequenceMatcher(None, g, cc).ratio()
+                if r >= 0.8 and (not best or r > best[0]):
+                    best = (r, n, c)
+        if best:
+            out.append(best[2])
+            i += best[1]
+        else:
+            out.append(words[i])
+            i += 1
+    fixed = " ".join(out)
+    if fixed != query:
+        log.info("Heard %r, searching %r", query, fixed)
+    return fixed
+
+
 def youtube_pick(query, order=None, kind=None):
     """(video, order used) for what the user asked; order words in the query ('latest', 'first') are understood.
     kind: "music" / "video" / None. "a different one from X" skips what she already played."""
-    query = str(query)
+    query = fix_names(str(query))
     avoid = set()
     if ANOTHER.search(query):
         avoid = set(PLAYED[-15:])

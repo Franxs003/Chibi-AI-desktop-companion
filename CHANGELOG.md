@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- "Play some videos of X" / "pon unos vídeos de X" (PC and phone) shows the numbered list instead of playing one video.
+- Misheard channel names are matched to channels she has played before ("will heater" → WildHater, "Megaglowem" → MegaGlowen), on the PC and the phone.
+
 - Night mode now ends by itself whenever you use the PC between 6:00 and 20:00 (it only did until noon, so it could stay on all day), and there's a "Night mode on / off" menu item. More ways to end it: "wake up", "good afternoon", "turn off night mode", "quita el modo noche"…
 - Leaving full screen works: "exit / quit / remove full screen", "quita la pantalla completa" press Esc. Full screen is now detected by the window losing its resizable frame, so a browser that went full screen from maximised is recognised.
 

@@ -152,6 +152,8 @@ def phone_action(text):
         name = m.group(1)
         nice = {"whatsapp": "WhatsApp", "youtube": "YouTube", "tiktok": "TikTok", "x": "X"}.get(name, name.title())
         return f"Opening {nice} 📱", [{"label": f"Open {nice}", "url": PHONE_APPS[name]}]
+    if re.search(r"\bv[ií]deos\b.*\b(of|from|by|about|de|del|sobre)\b", low):
+        return None                     # "some videos of X": the PC makes a numbered list to pick from
     m = re.match(r"^(?:play|watch|put on|pon|ponme|reproduce|ver)(?: the)? (.+?)(?: on youtube| en youtube)?$", low)
     if m and not re.search(r"(?i)\b(spotify|steam)\b", low):
         return ("youtube", m.group(1))

@@ -2718,7 +2718,7 @@ class Nova:
 
     LIST_ASK = re.compile(
         r"^(?:hey \w+[,!]? )?(?:can you |could you |please )?(?:look for|search for|search|find|show me|list|give me|"
-        r"busca|búscame|buscame|muéstrame|muestrame|enséñame|ensename)\s+(?:me\s+)?(?:some |a few |a list of |the |unos |"
+        r"busca|búscame|buscame|muéstrame|muestrame|enséñame|ensename|play|watch|put on|pon|ponme|ver|quiero ver)\s+(?:me\s+)?(?:some |a few |a list of |the |unos |"
         r"algunos )?(?:youtube )?(?:videos?|vídeos?)\s+(?:of|from|by|about|de|del|sobre)\s+(.+?)"
         r"(?:\s+(?:on|en) youtube)?(?: please| por favor)?[.!?]*$", re.I)
     LIST_PICK = re.compile(
@@ -2737,7 +2737,7 @@ class Nova:
         t = text.strip()
         m = self.LIST_ASK.match(t)
         if m:
-            query = m.group(1).strip(" ,.")
+            query = websearch.fix_names(m.group(1).strip(" ,."))
 
             def go():
                 try:
