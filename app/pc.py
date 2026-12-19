@@ -156,8 +156,12 @@ def video_fullscreen(on=True, app="", own=()):
     youtube = "youtube" in title.lower()
     if on and is_fullscreen(hwnd):
         return "It's already full screen! 📺"
-    if not on and not is_fullscreen(hwnd):
-        return "It isn't full screen right now~"
+    if not on:
+        _key(0x1B)                                   # Esc leaves full screen in YouTube, F11, VLC and mpv alike
+        time.sleep(0.4)
+        if is_fullscreen(hwnd) and not youtube:
+            _key(0x7A)                               # F11 page: F11 again
+        return "Back to normal size~"
     if youtube or exe.rsplit(".", 1)[0] in ("vlc", "mpv"):
         _key(0x46)                                   # F: YouTube / VLC / mpv full screen toggle
     elif not on:
@@ -183,7 +187,10 @@ def is_fullscreen(hwnd):
     covers = r.left <= mi.rc.left and r.top <= mi.rc.top and r.right >= mi.rc.right and r.bottom >= mi.rc.bottom
     # a maximised browser also covers the monitor (its edges even hang over by a few pixels): that isn't
     # full screen. True full screen fills the monitor exactly and the window isn't "maximised".
-    return covers and not user32.IsZoomed(ctypes.c_void_p(hwnd))
+    style = user32.GetWindowLongW(ctypes.c_void_p(hwnd), -16)          # GWL_STYLE
+    resizable = bool(style & 0x00040000)                                   # WS_THICKFRAME: normal/maximised frame
+    # browsers drop the resizable frame in full screen (even if Windows still calls them "maximised")
+    return covers and not resizable
 
 
 def window_action(op, app, monitor=None, own=()):

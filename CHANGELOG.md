@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Night mode now ends by itself whenever you use the PC between 6:00 and 20:00 (it only did until noon, so it could stay on all day), and there's a "Night mode on / off" menu item. More ways to end it: "wake up", "good afternoon", "turn off night mode", "quita el modo noche"…
+- Leaving full screen works: "exit / quit / remove full screen", "quita la pantalla completa" press Esc. Full screen is now detected by the window losing its resizable frame, so a browser that went full screen from maximised is recognised.
+
 - Picking from a video list also understands "select four", "choose number 2", "I want the third one", "elige el dos".
 - Repeated voice phrases ("Good night. Good night.") and "good night <name>" start the night routine instead of going to the AI.
 - Speech recognition is primed with the YouTube channels she has played, so "WildHater" isn't heard as "will heater".

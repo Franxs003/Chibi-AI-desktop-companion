@@ -489,8 +489,10 @@ def quick_parse(text, apps, routines=None):
     if m:
         t = m.group(1)
 
-    if re.search(r"\b(full ?screen|pantalla completa)\b", t) and not re.search(r"\b(screenshot|look at|see)\b", t):
-        off = re.search(r"\b(exit|leave|quit|stop|close|out of|get out|undo|turn off|disable|no|sal|salir|quita|quitar)\b", t)
+    if re.search(r"(full ?screen|pantalla completa)\b", t) and not re.search(r"\b(screenshot|look at|see)\b", t):
+        off = re.search(r"\b(exit|leave|quit|stop|close|out of|get out|undo|turn off|disable|no|remove|minimi[sz]e|"
+                        r"go back|back from|unfull ?screen|normal size|smaller|shrink|sal|salir|quita|quitar|"
+                        r"desactiva)\b", t)
         return {"type": "window", "op": "fullscreen_off" if off else "fullscreen", "app": ""}
 
     for name in routines or ():
@@ -510,10 +512,13 @@ def quick_parse(text, apps, routines=None):
         return yt
     if re.match(r"^(good ?night|night night|nighty night|g ?n|buenas noches|me voy a dormir|me voy a la cama|"
                 r"i'?m going to (bed|sleep)|going to (bed|sleep)|time (to|for) (bed|sleep)|"
-                r"(turn on |start |activate )?(the )?(night|sleep) (mode|routine)( on)?|modo noche)( \w+)?$", t):
+                r"(turn on |start |activate )?(the )?(night|sleep) (mode|routine)( on)?|modo noche)( (?!off\b)\w+)?$", t):
         return {"type": "good_night"}
-    if re.match(r"^(good ?morning|morning|buenos d[ií]as|(turn off |stop |end )(the )?(night|sleep) "
-                r"(mode|routine)|(night|sleep) (mode|routine) off)$", t):
+    if re.match(r"^(good ?(morning|afternoon)|morning|buenos d[ií]as|buenas tardes|wake up|i'?m (awake|up)|"
+                r"despierta|ya (estoy despierto|me desperté|me desperte)|"
+                r"(turn off |switch off |stop |end |exit |quit |leave |disable |cancel |deactivate )(the )?"
+                r"(night|sleep) (mode|routine)|(night|sleep) (mode|routine) off|no more night mode|"
+                r"(desactiva|quita|apaga|para|sal del?)( el)? modo (noche|nocturno))( \w+)?$", t):
         return {"type": "good_morning"}
     if re.match(r"^(save |make |send |write )?(a )?(problem |bug |error )?report( (a|the|this) (problem|bug))?$"
                 r"|^report (a|the|this) (problem|bug)$|^(something|that) (went|was) wrong$"

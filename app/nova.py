@@ -372,6 +372,7 @@ class Nova:
         self.menu.add_command(label="Open error log", command=self.open_log)
         self.menu.add_command(label="Something went wrong? Save a report", command=self.save_report)
         self.menu.add_command(label="Check for updates", command=lambda: self.check_updates(True))
+        self.menu.add_command(label="Night mode on / off", command=self.toggle_night)
         self.menu.add_command(label="Connect your phone...", command=self.open_phone_link)
         self.menu.add_command(label="Hide", command=self.toggle_visible)
         self.menu.add_command(label="Restart", command=self.restart)
@@ -564,11 +565,11 @@ class Nova:
                 n.record(now)
             if os.name == "nt" and not (n.light.get("on") and n.light.get("off")):
                 nt.nl_learn(n)                            # learns from you flipping Night light yourself
-        if not self.cfg.get("night_routine", True):
-            return
         dt = datetime.datetime.now()
-        if self.night_mode and 6 <= dt.hour < 12 and idle < 60:
-            self.night_off(greet=True)
+        if self.night_mode and 6 <= dt.hour < 20 and idle < 60:
+            self.night_off(greet=True)                    # you're up and using the PC in the daytime
+            return
+        if not self.cfg.get("night_routine", True):
             return
         st = n.tonight(now)
         usual, late = n.usual(now, self.cfg.get("night_earliest", "21:00"), self.cfg.get("night_latest", "04:00"),
@@ -619,6 +620,13 @@ class Nova:
         self.night.save(force=True)
         self.feeling = "sleepy"
         return lit
+
+    def toggle_night(self):
+        if self.night_mode:
+            self.say(self.night_off(greet=True) or "Night mode is off ☀️", 5)
+        else:
+            self.night_on()
+            self.say("🌙 Night mode on~ Say \"good morning\" or use this menu to turn it off.", 6)
 
     def night_off(self, greet=False):
         import night as nt
