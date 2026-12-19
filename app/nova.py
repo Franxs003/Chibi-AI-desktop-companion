@@ -276,6 +276,11 @@ class Nova:
         import companion
         import study
         self.day = companion.DayLog()
+        from night import Night
+        self.night = Night()
+        self.night.seed([i["t"] for i in self.history.items if i.get("t")])
+        self.night_mode = bool(self.night.state.get("mode"))
+        self._night_rec = 0
         self.streak = companion.Streak()
         self.clips = companion.ClipHistory()
         self.steam = companion.Steam()
@@ -545,6 +550,111 @@ class Nova:
             except Exception:
                 log.exception("Diary failed")
             time.sleep(1800)
+
+    # ---------- night routine ----------
+    def night_tick(self, now, idle):
+        """Every ~2 s: learn when you sleep, nudge around your usual bedtime, and end night mode in the morning."""
+        import night as nt
+        n = self.night
+        if now - self._night_rec >= 60:
+            self._night_rec = now
+            if idle < 300:
+                n.record(now)
+            if os.name == "nt" and not (n.light.get("on") and n.light.get("off")):
+                nt.nl_learn(n)                            # learns from you flipping Night light yourself
+        if not self.cfg.get("night_routine", True):
+            return
+        dt = datetime.datetime.now()
+        if self.night_mode and 6 <= dt.hour < 12 and idle < 60:
+            self.night_off(greet=True)
+            return
+        st = n.tonight(now)
+        usual, late = n.usual(now, self.cfg.get("night_earliest", "21:00"), self.cfg.get("night_latest", "04:00"),
+                              self.cfg.get("night_default", "23:30"))
+        _, m = nt.night_of(dt)
+        if idle > 120 or self.busy or self.bubble or (getattr(self, "gaming", False) and not self.cfg.get("night_in_games", False)):
+            return                                        # not at the PC, busy, or in a game: don't interrupt
+        if st.get("nudges", 0) == 0 and usual - 30 <= m < usual + 240:
+            st["nudges"] = 1
+            n.save(force=True)
+            self.set_state("sleep" if "sleep" in self.sprites.imgs else "idle", 4)
+            if self.cfg.get("night_auto", True):
+                self.night_on()
+                self.say(f"🌙 It's almost your usual bedtime (around {nt.clock(usual)})~ I switched on night mode. "
+                         "Say \"good night\" when you head to bed!", 10)
+            else:
+                self.say(f"🌙 It's almost your usual bedtime (around {nt.clock(usual)})~ "
+                         "Say \"night mode\" if you want me to dim things down.", 10)
+        elif st.get("nudges", 0) == 1 and m >= max(usual + 90, late):
+            st["nudges"] = 2
+            n.save(force=True)
+            self.say("*yawn*... it's really late now 😴 Maybe one more thing and then sleep?", 8)
+
+    def night_on(self):
+        """Night light on (if learned), volume down, no chatter, sleepy pose."""
+        import night as nt
+        if self.night_mode:
+            return True
+        self.night_mode = True
+        st = self.night.tonight()
+        st["mode"] = True
+        lit = None
+        if self.cfg.get("night_light", True) and os.name == "nt":
+            if nt.nl_is_on(self.night):
+                lit = "already"
+            elif nt.nl_set(self.night, True):
+                lit = "done"
+                st["light_by_me"] = True
+        if self.cfg.get("night_volume", 30):
+            try:
+                import volume
+                v = volume.get()
+                if v is not None and v > int(self.cfg.get("night_volume", 30)):
+                    st["volume_was"] = v
+                    volume.set(int(self.cfg.get("night_volume", 30)))
+            except Exception:
+                log.exception("Night volume failed")
+        self.night.save(force=True)
+        self.feeling = "sleepy"
+        return lit
+
+    def night_off(self, greet=False):
+        import night as nt
+        if not self.night_mode:
+            return None
+        self.night_mode = False
+        st = self.night.tonight()
+        st["mode"] = False
+        if st.pop("light_by_me", False):
+            nt.nl_set(self.night, False)
+        was = st.pop("volume_was", None)
+        if was is not None:
+            try:
+                import volume
+                volume.set(was)
+            except Exception:
+                log.exception("Restoring volume failed")
+        self.night.save(force=True)
+        if greet:
+            self.say(random.choice(["Good morning! ☀️ I turned night mode off~", "Morning~! ☀️ Night mode is off."]), 6)
+        return "Night mode off! ☀️"
+
+    def good_night(self):
+        import night as nt
+        self.night.said_good_night()
+        lit = self.night_on()
+        self.set_state("sleep" if "sleep" in self.sprites.imgs else "idle", 8)
+        extra = ""
+        if self.cfg.get("night_light", True) and os.name == "nt" and lit is None:
+            if not (self.night.light.get("on") and self.night.light.get("off")):
+                try:
+                    os.startfile("ms-settings:nightlight")
+                except OSError:
+                    pass
+                extra = (" I opened Night light for you: flip it on and off once there and I'll learn to do it "
+                         "myself next time~")
+        return ("Good night~ 🌙 Sleep well! Night mode is on. Want a wake-up reminder? Say \"wake me at 8\"."
+                + extra)
 
     def update_loop(self):
         time.sleep(120)
@@ -1429,6 +1539,10 @@ class Nova:
                 return f"Okay, I'll react to {game} again!"
             self.save_cfg({"watch_muted": muted + [game]})
             return f"Got it, I won't comment on {game} anymore 🤐"
+        if kind == "good_night":
+            return self.good_night()
+        if kind == "good_morning":
+            return self.night_off(greet=True) or "Good morning! ☀️"
         if kind == "updates":
             self.check_updates(True)
             return "Checking for a new version... 🔎"
@@ -1913,7 +2027,8 @@ class Nova:
             else:
                 self.set_state("idle", random.uniform(3, 8))
 
-        if now > self.next_chatter and not self.bubble and not self.game_mode and not self.in_game:
+        if (now > self.next_chatter and not self.bubble and not self.game_mode and not self.in_game
+                and not self.night_mode):
             self.next_chatter = now + random.randint(240, 600)
             if random.random() > 0.5 or not self.request_comment("Nothing special happened; just chatting idly."):
                 self.say(self.chatter(), 6)
@@ -2065,7 +2180,7 @@ class Nova:
             f = "normal"
         elif now < self.excited_until:
             f = "excited"
-        elif (h >= 23 or h < 6) and not self.in_game:
+        elif (self.night_mode or h >= 23 or h < 6) and not self.in_game:
             f = "sleepy"
         elif self.mood.lonely():
             f = "sad"
@@ -2077,8 +2192,10 @@ class Nova:
                     "sad": ["...", "*sigh*"]}.get(f)
             if line and not self.bubble and not self.busy:
                 self.say_reaction(random.choice(line), 3)
+        self.night_tick(now, idle)
         game = self.current_game()
         if (self.watcher.due(now, self.in_game, self.fg_exe, self.fg_title, game) and not self.busy
+                and not self.night_mode
                 and not self.game_mode and not self.focused() and not self.hidden and not self.approve_win
                 and idle < 90 and now - self.t0 > 60):
             self.watch_look(game)
@@ -2164,6 +2281,7 @@ class Nova:
 
     def toy_time(self, now):
         return (self.cfg.get("toys", True) and now > self.next_toy and not self.in_game and not self.focused()
+                and not self.night_mode
                 and not self.music.playing and idle_seconds() < 30 and self.feeling != "sad")
 
     def play_with_toy(self):

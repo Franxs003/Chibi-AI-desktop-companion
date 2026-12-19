@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Night routine: she learns when you usually go to bed from when you're actually at the PC (split habits like 22:00 on some nights and 02:00 on others are handled with an early and a late time). Around your early time she switches on night mode (Windows Night light, volume down to 30%, no chatter or screen comments) and nudges once; on late nights she nudges once more. Never during games unless `night_in_games` is on. "Good night" / "buenas noches" starts it yourself; it turns off by itself in the morning or with "good morning". Night light has no official switch, so she learns it the first time you flip it yourself. Settings: `night_routine`, `night_auto`, `night_light`, `night_volume`, `night_earliest`, `night_latest`.
+
 - Local models can no longer slip in actions nobody asked for: no YouTube for trivia questions, no timer for "how many hours is 300 minutes?", no pausing music, typing or opening apps unless asked; "how's my computer?" checks the PC instead of the screen. qwen3:8b and qwen3:1.7b pass all 78 command checks together with the instant matcher.
 
 - Alt-tabbing out of a game no longer brings the heavy local model back: gaming mode for the AI lasts while the game's window is still fullscreen or minimized (fullscreen videos in a browser don't count), and ends when the game closes.

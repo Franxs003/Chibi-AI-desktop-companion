@@ -501,6 +501,13 @@ def quick_parse(text, apps, routines=None):
     yt = _quick_youtube(t)
     if yt:
         return yt
+    if re.match(r"^(good ?night|night night|nighty night|g ?n|buenas noches|me voy a dormir|me voy a la cama|"
+                r"i'?m going to (bed|sleep)|going to (bed|sleep)|time (to|for) (bed|sleep)|"
+                r"(turn on |start |activate )?(the )?(night|sleep) (mode|routine)( on)?|modo noche)$", t):
+        return {"type": "good_night"}
+    if re.match(r"^(good ?morning|morning|buenos d[ií]as|(turn off |stop |end )(the )?(night|sleep) "
+                r"(mode|routine)|(night|sleep) (mode|routine) off)$", t):
+        return {"type": "good_morning"}
     if re.match(r"^(save |make |send |write )?(a )?(problem |bug |error )?report( (a|the|this) (problem|bug))?$"
                 r"|^report (a|the|this) (problem|bug)$|^(something|that) (went|was) wrong$"
                 r"|^(eso|algo) (sali[oó]|fue) mal$", t):
