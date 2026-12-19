@@ -82,6 +82,18 @@ def fullscreen_app_running(own_hwnds):
     return bool(mon) and r.left <= mon[0] and r.top <= mon[1] and r.right >= mon[2] and r.bottom >= mon[3]
 
 
+def still_a_game(hwnd):
+    """After alt-tabbing: is that game window still there, fullscreen-sized or minimized?"""
+    if not user32.IsWindow(hwnd):
+        return False
+    if user32.IsIconic(hwnd):                 # exclusive-fullscreen games minimize when you alt-tab
+        return True
+    r = wt.RECT()
+    user32.GetWindowRect(hwnd, ctypes.byref(r))
+    mon = world_mod.monitor_of(hwnd)
+    return bool(mon) and r.left <= mon[0] and r.top <= mon[1] and r.right >= mon[2] and r.bottom >= mon[3]
+
+
 def keep_on_top(hwnd):
     # HWND_TOPMOST, SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE
     user32.SetWindowPos(ctypes.c_void_p(hwnd), ctypes.c_void_p(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
@@ -492,7 +504,7 @@ class Nova:
         brain.local_timeout = float(self.cfg.get("local_timeout", 30))
         import websearch
         websearch.YOUTUBE_LANGUAGE = self.cfg.get("youtube_language", "")
-        brain.gaming = self.in_game and self.cfg.get("free_gpu_in_games", True)
+        brain.gaming = getattr(self, "gaming", False) and self.cfg.get("free_gpu_in_games", True)
         brain.on_usage = self.usage.add
         brain.over_limit = self.over_limit
 
@@ -2796,8 +2808,17 @@ class Nova:
                 self.root.withdraw() if hide else self.root.deiconify()
             if self.bubble and now > self.bubble_until and not self.busy:
                 self.bubble = None
-            if in_game != self.in_game:
-                self.gaming_changed(in_game)
+            # "Gaming" for the AI lasts as long as the game's window exists: alt-tabbing out for a moment
+            # doesn't free the game's video memory, so the heavy model must not come back in between.
+            if in_game:
+                video = (self.fg_exe or "").lower() in self.VIDEO_APPS     # a fullscreen video isn't a game
+                self.game_hwnd = None if video else user32.GetForegroundWindow()
+            elif getattr(self, "game_hwnd", None) and not still_a_game(self.game_hwnd):
+                self.game_hwnd = None                         # the game was closed or left fullscreen
+            gaming = in_game or bool(getattr(self, "game_hwnd", None))
+            if gaming != getattr(self, "gaming", False):
+                self.gaming = gaming
+                self.gaming_changed(gaming)
             self.in_game = in_game
             if now > self.next_world:
                 self.next_world = now + 2

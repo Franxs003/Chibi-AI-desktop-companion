@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Alt-tabbing out of a game no longer brings the heavy local model back: gaming mode for the AI lasts while the game's window is still fullscreen or minimized (fullscreen videos in a browser don't count), and ends when the game closes.
+
 - She never shows a raw `ACTION:` line: a reply that is only an action she can't do (e.g. an invented "file_explorer") goes to Claude in hybrid mode, or she says she's not sure how to do that. "Get me a bill for…" (a misheard "build") counts as a web question, and speech recognition is primed with "build" and "loadout".
 
 - Hybrid mode sends game builds, guides, tier lists, wikis and questions naming a website (e.g. overframe.gg) to Claude, which can search the web. If the local model answers with made-up code nobody asked for, Claude answers instead.
