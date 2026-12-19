@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Offline library: put Kiwix `.zim` files (e.g. English Wikipedia, Stack Exchange sites, game wikis) in the `library` folder and her local model answers fact questions from them, offline. Needs the optional `libzim` package (GPL-3.0, not bundled in the installer yet - licensing to be decided before a release). The answer tag shows "📚 library".
+- Local answers no longer show made-up "SOURCE:" links.
 
 - If the local model says it did something ("Turning the volume up!") without actually doing it, hybrid mode now asks Claude instead.
 - A small tag under her answers shows which brain replied (🖥️ local model or ☁️ Claude). Setting: `show_brain`.

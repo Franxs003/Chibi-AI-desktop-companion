@@ -50,6 +50,7 @@ python nova.py
 
 - **Claude (optional):** install Claude Code (`irm https://claude.ai/install.ps1 | iex`), then run `claude` once to sign in. The app uses your own subscription; there is no API key and no server of ours.
 - **Local AI (optional):** install [Ollama](https://ollama.com), then pick or download a model in Settings → AI.
+- **Offline library (optional):** `python -m pip install libzim` (GPL-3.0), then put Kiwix `.zim` files (from [library.kiwix.org](https://library.kiwix.org), e.g. English Wikipedia) in the `library` folder next to her settings. Her local model then answers fact questions from them, offline.
 - **Wake word (optional):** download `vosk-model-small-en-us-0.15` from https://alphacephei.com/vosk/models and unzip it into `app/models/`.
 
 Build the installer (needs [Inno Setup](https://jrsoftware.org/isinfo.php)):

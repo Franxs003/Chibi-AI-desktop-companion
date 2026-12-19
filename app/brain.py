@@ -561,10 +561,19 @@ class Brain:
                          + "\n" + self.extra + LOCAL_RULES + (LOCAL_EXAMPLES if self.extra else ""))
             reply = None
             hinted = bool(WEB_HINT.search(question))
+            plain_prompt, from_library = local_prompt, False
+            lib = getattr(self, "library", None)
+            if lib and not image and not hinted and lib.wants(question):
+                notes = lib.lookup(question)                   # offline Wikipedia etc.: facts to answer from
+                if notes:
+                    import library as _lib
+                    local_prompt, from_library = _lib.prompt_with(notes, local_prompt), True
             if self.mode == "local" and self.local_web and hinted:
                 reply = self._local_web(sys_local, question, local_prompt)
             elif not (self.mode == "hybrid" and hinted):
                 reply = self._local_patient(sys_local, local_prompt, image, self.history[-8:])
+                if reply:                                      # no web here, so any link it "cites" is made up
+                    reply = re.sub(r"(?im)^\s*SOURCE:.*$", "", reply.replace("SOURCE:", "\nSOURCE:")).strip()
                 if reply is not None and NEED_WEB in reply and self.mode == "local" and self.local_web:
                     reply = self._local_web(sys_local, question, local_prompt)
             if reply and self.mode == "hybrid" and "```" in reply and not CODE_ASKED.search(question):
@@ -584,8 +593,8 @@ class Brain:
             if reply:
                 reply = _drop_unasked(question, reply)
             if reply is not None and NEED_WEB not in reply:
-                self.answered_by = self.local.model
-                self.history += [{"role": "user", "content": local_prompt}, {"role": "assistant", "content": reply}]
+                self.answered_by = self.local.model + (" · 📚 library" if from_library else "")
+                self.history += [{"role": "user", "content": plain_prompt}, {"role": "assistant", "content": reply}]
                 self.last = time.time()
                 return reply or "Hmm, I couldn't find an answer."
             if self.mode == "local":

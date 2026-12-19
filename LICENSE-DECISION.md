@@ -44,3 +44,7 @@ A contributor agreement or clear inbound contribution statement may be needed. A
 - they grant the project the rights needed to use, modify, and redistribute the contribution under the project's chosen terms.
 
 Do not ask contributors to assign copyright unless the project owner deliberately chooses that model after legal advice.
+
+## Open item: libzim (offline library)
+
+The optional offline library uses `libzim` (python-libzim, GPL-3.0-or-later). It is not bundled in releases. Decide whether to bundle it (which has GPL implications for the distributed app) or keep it as a separate, user-installed extra.

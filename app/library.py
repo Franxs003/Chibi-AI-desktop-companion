@@ -1,0 +1,140 @@
+"""Her offline library: Kiwix .zim files (Wikipedia, Stack Exchange sites, game wikis...) in one folder.
+
+When a question asks for a fact, the best few articles are found and short notes from them are handed to the
+local model with the question, so even a small model answers from real text instead of guessing.
+Nothing is learned or changed - the files are only read. No files, or no `libzim`, means no library.
+"""
+import glob
+import html
+import os
+import re
+import threading
+
+from storage import log
+
+# questions worth looking up (not commands, not chat)
+FACT_Q = re.compile(r"(?i)^\W*(?:(?:hey|ok|so|and|but|um|uh)\W+)*(?:\w+,\s*)?(?:what|what's|whats|who|who's|whos|where|"
+                    r"when|why|how|which|is|are|was|were|does|do|did|can|explain|tell me|define|describe|"
+                    r"give me (?:info|information|facts)|i want to know|look up|search (?:the )?(?:library|wiki))\b")
+NOT_FACT = re.compile(r"(?i)\b(?:you|your|yourself|my|today|tonight|tomorrow|now|right now|latest|"
+                      r"newest|this week|weather|time is it|price|cost|news|update|patch|score)\b")
+STOP = set("""a an the of to in on for and or is are was were be been do does did what whats what's who whos who's
+where when why how which can could would should tell me about please explain define describe give info information
+facts i want know look up search library wiki hey ok so um uh it its it's that this there their they them with from
+by as at into vs versus fubuki""".split())
+MAX_NOTES = 2400            # characters handed to the model: enough to answer, small enough to stay fast
+
+
+def _text(raw):
+    """Readable text from an article's HTML."""
+    s = raw.decode("utf-8", "replace") if isinstance(raw, (bytes, bytearray, memoryview)) else str(raw)
+    s = re.sub(r"(?is)<(script|style|table|sup|figure)[^>]*>.*?</\1>", " ", s)
+    s = re.sub(r"(?i)<(?:p|br|li|h\d|div|tr)[^>]*>", "\n", s)
+    s = html.unescape(re.sub(r"<[^>]+>", " ", s))
+    s = re.sub(r"\[(?:\d+|edit|citation needed)\]", "", s)
+    return [p.strip() for p in re.split(r"\n\s*", re.sub(r"[ \t]+", " ", s)) if len(p.strip()) > 40]
+
+
+class Library:
+    def __init__(self, folder):
+        self.folder = folder
+        self.zims = []                       # (short name, Archive)
+        self.lock = threading.Lock()
+        self.ok = False
+        try:
+            from libzim.reader import Archive
+            for p in sorted(glob.glob(os.path.join(folder, "*.zim")), key=os.path.getsize, reverse=True):
+                try:
+                    a = Archive(p)
+                    if a.has_fulltext_index:
+                        self.zims.append((self._name(p), a))
+                except Exception as e:                       # a half-downloaded or broken file
+                    log.warning("Library: skipped %s (%s)", os.path.basename(p), e)
+            self.ok = bool(self.zims)
+            if self.ok:
+                log.info("Library: %s", ", ".join(n for n, _ in self.zims))
+        except ImportError:
+            log.info("Library: the 'libzim' package isn't installed, so no offline library")
+
+    @staticmethod
+    def _name(path):
+        b = os.path.basename(path).lower()
+        if b.startswith("wikipedia"):
+            return "Wikipedia"
+        if "stackexchange" in b:
+            return {"gaming": "Arqade"}.get(b.split(".")[0], b.split(".")[0].title() + " Q&A")
+        return re.sub(r"[_.](?:en|all|maxi|nopic|mini|full|\d{4}-\d\d).*$", "", b).replace("_", " ").title()
+
+    def wants(self, question):
+        return self.ok and bool(FACT_Q.search(question)) and not NOT_FACT.search(question)
+
+    def _articles(self, name, a, words, n):
+        from libzim.search import Query, Searcher
+        from libzim.suggestion import SuggestionSearcher
+        found = []
+        for guess in ("_".join(words).capitalize(), "_".join(w.capitalize() for w in words)):
+            try:                                                 # an article named exactly that: Roman_Empire
+                if a.has_entry_by_path(guess):
+                    found.append(guess)
+                    break
+            except Exception:
+                pass
+        try:                                                     # titles first: "neutron star" -> Neutron star
+            for path in SuggestionSearcher(a).suggest(" ".join(words)).getResults(0, 1):
+                found.append(path)
+        except Exception:
+            pass
+        try:
+            for r in Searcher(a).search(Query().set_query(" ".join(words))).get_results(0, n + 1):
+                p = r if isinstance(r, str) else getattr(r, "path", "")
+                if p and p not in found and not p.lower().lstrip("a/").startswith("list_of"):
+                    found.append(p)
+        except Exception as e:
+            log.debug("Library search failed in %s: %s", name, e)
+        out = []
+        for p in found[:n + 1]:
+            try:
+                e = a.get_entry_by_path(p)
+                while e.is_redirect:
+                    e = e.get_redirect_entry()
+                item = e.get_item()
+                if "html" not in item.mimetype:
+                    continue
+                out.append((e.title, _text(bytes(item.content))))
+            except Exception:
+                continue
+        return out[:n]
+
+    def lookup(self, question, budget=MAX_NOTES):
+        """Short notes for a question from the best articles, or "" if nothing fits."""
+        if not self.ok:
+            return ""
+        words = [w for w in re.findall(r"[\w'+-]+", question.lower()) if w not in STOP and len(w) > 1]
+        if not words:
+            return ""
+        notes, used = [], 0
+        with self.lock:                                          # libzim archives aren't shared across threads
+            for name, a in self.zims:
+                for title, paras in self._articles(name, a, words, 2 if name == "Wikipedia" else 1):
+                    if not paras:
+                        continue
+                    head = (title + " " + paras[0][:600]).lower()
+                    if sum(w in head for w in words) < max(1, (len(words) + 1) // 2):
+                        continue                                   # off-topic hit (most words missing up top)
+                    hits = [p for p in paras[1:40] if sum(w in p.lower() for w in words) >= max(1, len(words) // 2)]
+                    body = " ".join([paras[0]] + hits[:3])           # the intro plus the most relevant parts
+                    room = min(budget - used, 1100)
+                    if room < 200:
+                        break
+                    body = body[:room].rsplit(" ", 1)[0]
+                    notes.append(f"[{name}: {title}] {body}")
+                    used += len(body)
+        if notes:
+            log.info("Library: %d note(s) for %r", len(notes), question[:60])
+        return "\n".join(notes)
+
+
+def prompt_with(notes, prompt):
+    return (prompt + "\n\n[Notes from your offline library - answer from these if they cover the question, in a few "
+            "friendly sentences, and name the article in words (no links, no SOURCE lines). If they don't cover it, answer as usual.]\n"
+            + notes)
