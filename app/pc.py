@@ -126,6 +126,63 @@ def monitor_number(word):
     return n - 1, mons
 
 
+BROWSERS = ("chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "librewolf", "zen", "arc")
+
+
+def _key(vk):
+    user32.keybd_event(vk, 0, 0, 0)
+    user32.keybd_event(vk, 0, 2, 0)
+
+
+def video_fullscreen(on=True, app="", own=()):
+    """Full screen for the video you're watching (any monitor): a YouTube tab first, else the front browser
+    or video player. YouTube gets its own 'f' key (video fills that monitor); other pages get F11."""
+    wins = app_windows(own)
+    pick = None
+    if app:
+        pick = find_window(app, own)
+    if not pick:
+        pick = next((w for w in wins if "youtube" in w[1].lower()), None)
+    if not pick:
+        fg = user32.GetForegroundWindow()
+        pick = next((w for w in wins if w[0] == fg and w[2].rsplit(".", 1)[0] in BROWSERS + ("vlc", "mpc-hc64", "mpv")),
+                    None) or next((w for w in wins if w[2].rsplit(".", 1)[0] in BROWSERS), None)
+    if not pick:
+        return "I can't find a video playing in a browser 🤔"
+    hwnd, title, exe = pick
+    if not focus(hwnd):
+        return "I couldn't bring the video window to the front 😣"
+    time.sleep(0.25)
+    youtube = "youtube" in title.lower()
+    if on and is_fullscreen(hwnd):
+        return "It's already full screen! 📺"
+    if not on and not is_fullscreen(hwnd):
+        return "It isn't full screen right now~"
+    if youtube or exe.rsplit(".", 1)[0] in ("vlc", "mpv"):
+        _key(0x46)                                   # F: YouTube / VLC / mpv full screen toggle
+    elif not on:
+        _key(0x7A)                                   # F11 back
+    else:
+        _key(0x7A)                                   # F11: the page fills the screen
+    return "Full screen! 📺" if on else "Back to normal size~"
+
+
+def is_fullscreen(hwnd):
+    r = ctypes.wintypes.RECT()
+    if not user32.GetWindowRect(ctypes.c_void_p(hwnd), ctypes.byref(r)):
+        return False
+    mon = user32.MonitorFromWindow(ctypes.c_void_p(hwnd), 2)
+
+    class MI(ctypes.Structure):
+        _fields_ = [("cb", ctypes.c_ulong), ("rc", ctypes.wintypes.RECT), ("work", ctypes.wintypes.RECT),
+                    ("flags", ctypes.c_ulong)]
+    mi = MI()
+    mi.cb = ctypes.sizeof(MI)
+    if not user32.GetMonitorInfoW(ctypes.c_void_p(mon), ctypes.byref(mi)):
+        return False
+    return (r.left <= mi.rc.left and r.top <= mi.rc.top and r.right >= mi.rc.right and r.bottom >= mi.rc.bottom)
+
+
 def window_action(op, app, monitor=None, own=()):
     """op: move, left, right, maximize, minimize, restore, focus, minimize_others, show_desktop."""
     if op == "show_desktop":
@@ -134,6 +191,8 @@ def window_action(op, app, monitor=None, own=()):
         user32.keybd_event(0x44, 0, 2, 0)
         user32.keybd_event(0x5B, 0, 2, 0)
         return "Here's your desktop!"
+    if op in ("fullscreen", "fullscreen_off"):
+        return video_fullscreen(op == "fullscreen", app, own)
     found = find_window(app, own) if app else None
     if not found:
         return f"I can't find a {app} window open." if app else "Which window?"

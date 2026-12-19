@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- "Put the video on full screen" / "pon el vídeo en pantalla completa" (and "exit full screen") works on whichever monitor the video is on: YouTube uses its own full-screen key, other pages F11. Before, she searched YouTube for "on full screen".
+
 - After showing a numbered video list she listens for 35 seconds without the wake word, so you can just say "number two".
 
 - Numbered video lists: "look for videos of WildHater" / "busca vídeos de…" shows 5 YouTube videos with title, channel and length; say "2", "number 3", "el segundo"… within 15 minutes to play one (on the phone page you get a Watch button).

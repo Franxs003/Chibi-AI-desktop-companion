@@ -486,6 +486,10 @@ def quick_parse(text, apps, routines=None):
     t = re.sub(r"^(please |can you |could you )", "", t).strip().rstrip(".").strip()   # "Quiet." from voice
     t = _spanish(t)
 
+    if re.search(r"\b(full ?screen|pantalla completa)\b", t) and not re.search(r"\b(screenshot|look at|see)\b", t):
+        off = re.search(r"\b(exit|leave|quit|stop|close|out of|get out|undo|turn off|disable|no|sal|salir|quita|quitar)\b", t)
+        return {"type": "window", "op": "fullscreen_off" if off else "fullscreen", "app": ""}
+
     for name in routines or ():
         if re.match(r"^((start|begin|activate|run|turn on) )?(the |my )?" + re.escape(name) + r"( on| go)?$", t):
             return {"type": "routine", "name": name}
