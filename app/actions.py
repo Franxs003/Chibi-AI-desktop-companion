@@ -523,6 +523,25 @@ def quick_parse(text, apps, routines=None):
     if m:
         t = m.group(1)
 
+    # wordings the small gaming model kept fumbling (from the 12-19 log)
+    m = re.match(r"^(activate|enable|turn on|switch on|start|put on|activa|pon|deactivate|disable|turn off|switch off|"
+                 r"stop|end|exit|quit|desactiva|quita) (?:the |el )?(?:game|gaming|juego) ?mode$|^(?:modo juego)$", t)
+    if m:
+        return {"type": "quiet", "on": not (m.group(1) or "").startswith(("de", "dis", "turn off", "switch off", "stop",
+                                                                         "end", "exit", "quit", "quita"))}
+    m = re.match(r"^(?:put|set|turn|make|change|pon|sube|baja)(?: the| my| el)?(?: video| music| sound| system| pc| main)?"
+                 r" (?:volume|volumen)(?: up| down)? (?:at|to|on|a|al|en) (\d{1,3})(?: ?%| percent| por ?ciento)?(?: please| por favor)?$", t)
+    if m and int(m.group(1)) <= 100:
+        return {"type": "volume", "level": int(m.group(1))}
+    if re.match(r"^(?:stop|pause|para|pausa|detén|deten)(?: the| my| el| la)? (?:music|song|video|youtube|música|musica|"
+                r"canción|cancion|vídeo)$", t):
+        return {"type": "media", "key": "play_pause"}
+    m = re.match(r"^(?:type|write|send|escribe|manda|envia)(?: a| an| un)?(?: (?:message|msg|mensaje))? (?:on|in|to|en|por) "
+                 r"(?:the |my |el )?(discord|whatsapp|telegram|slack|teams)$"
+                 r"|^(?:send|write|type)(?: a| an)? (discord|whatsapp|telegram|slack|teams) (?:message|msg|dm)$"
+                 r"|^(?:message|text) (?:on |in )?(discord|whatsapp|telegram)$", t)
+    if m:
+        return {"type": "compose", "app": next(g for g in m.groups() if g)}
     mv = _move_me(t)
     if mv:
         return mv

@@ -23,7 +23,8 @@ WEB_HINT = re.compile(r"\b(weather|forecast|news|latest|today|tonight|tomorrow|t
                       r"open now|near me|tiempo|noticias|precio|busca|"
                      # game help lives online: builds, guides, tier lists, wikis
                      r"builds?|loadouts?|guides?|walkthrough|tier ?list|meta|wiki|reddit|best (?:mods?|weapons?|"
-                     r"gear|settings)|gu[ií]as?)\b"
+                     r"gear|settings)|gu[ií]as?|farm(?:ing)?|drop ?(?:rate|location)s?|best way to (?:get|farm|make|unlock|beat)|"
+                     r"where (?:do i|to|can i) (?:get|find|farm)|how (?:do i|to) (?:get|farm|unlock) )\b"
                      r"|\b[\w-]+\.(?:gg|com|net|org|io|wiki|tv|fandom)\b"
                      r"|\b(?:get|find|give|show) me an? (?:bill|bild|built) for\b", re.I)   # "build", misheard
 CODE_ASKED = re.compile(r"(?i)\b(code|script|program|python|java|json|html|css|function|command|regex|sql|mod)\b")

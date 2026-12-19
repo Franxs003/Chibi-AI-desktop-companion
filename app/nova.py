@@ -2425,7 +2425,7 @@ class Nova:
             ex = user32.GetWindowLongW(self.hwnd, -20)
             ex = (ex | 0x20) if on else (ex & ~0x20)                  # WS_EX_TRANSPARENT
             user32.SetWindowLongW(self.hwnd, -20, ex)
-            log.info("Click-through %s", "on (game in front)" if on else "off")
+            log.debug("Click-through %s", "on (game in front)" if on else "off")
         except Exception:
             log.exception("Click-through change failed")
 

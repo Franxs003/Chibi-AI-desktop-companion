@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixes from real use: "activate / turn on / disable game mode", "put the volume at 100%, please", "set video volume at 30%", "stop the music / video", "type on Discord" and "can you send a Discord message?" now work instantly instead of the AI claiming it did them. Farming questions ("best way to get…", "how do I farm…", "where can I get…") go to the AI that can search the web. The click-through on/off lines no longer fill the log.
+
 - Talk-through messages: say "type a message on Discord" (or WhatsApp, Telegram…, also "escribe un mensaje en Discord"). She asks what to write and listens without the wake word, reads it back, and only sends it when you say "yes" ("no" cancels, "change it" lets you say it again). Works while you play: she types in Discord and puts you back in your game.
 
 - Night mode now only switches on and off when you tell her ("good night" / "good morning", "night mode off", or the Modes menu). It no longer switches itself off when you use the PC or play in the daytime, and at bedtime she only suggests it. The old automatic behaviour is still there with `night_auto` / `night_auto_off` in her settings file.
