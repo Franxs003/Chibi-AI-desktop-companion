@@ -2716,7 +2716,7 @@ class Nova:
     LIST_PICK = re.compile(
         r"^(?:play |open |put on |pon |ponme |abre )?(?:(?:the )?number |(?:el |la )?n[úu]mero |the |el |la |#)?"
         r"([1-5]|one|two|three|four|five|first|second|third|fourth|fifth|uno|dos|tres|cuatro|cinco|"
-        r"primero|segundo|tercero|cuarto|quinto)(?:st|nd|rd|th)?(?: one| video| vídeo| please| por favor)?[.!]*$", re.I)
+        r"primero|segundo|tercero|cuarto|quinto)(?:st|nd|rd|th)?(?: one| video| vídeo)?[,]?(?: please| por favor)?[.!?]*$", re.I)
     PICK_WORDS = {"one": 1, "first": 1, "uno": 1, "primero": 1, "two": 2, "second": 2, "dos": 2, "segundo": 2,
                   "three": 3, "third": 3, "tres": 3, "tercero": 3, "four": 4, "fourth": 4, "cuatro": 4, "cuarto": 4,
                   "five": 5, "fifth": 5, "cinco": 5, "quinto": 5}
@@ -2752,12 +2752,15 @@ class Nova:
                 if send:
                     send(msg)
                 else:
-                    self.events.put(("say", (msg, 25)))
+                    self.events.put(("say", (msg, 30)))
+                    if res and getattr(self, "ctl", None):
+                        self.ctl.followup_until = time.time() + 35   # just say the number, no wake word
             threading.Thread(target=go, daemon=True, name="video-list").start()
             if not send:
                 self.say(f"Looking for videos of \"{query}\"… 🔎", 4)
             return True
-        m = self.LIST_PICK.match(t)
+        m = self.LIST_PICK.match(re.sub(r"(?i)^(?:hey |ok |okay |vale |pues )?(?:\w+[,!] )?", "", t) if
+                                 not self.LIST_PICK.match(t) else t)
         when, res = getattr(self, "yt_list", (0, []))
         if not m or not res or time.time() - when > 900:
             return False                        # no recent list: "2" means something else

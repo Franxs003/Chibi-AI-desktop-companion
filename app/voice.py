@@ -179,7 +179,7 @@ def start_voice(cfg, events, is_paused):
         segs, _ = whisper["model"].transcribe(
             samples, language=lang, beam_size=5, condition_on_previous_text=False,
             initial_prompt=f"Hey {cfg.get('name', 'there')}. Open Steam, open Discord, type on Discord, play on YouTube, "
-                           f"Spotify, search the web, remind me, translate. Get me a build for Warframe, a loadout.")
+                           f"Spotify, search the web, remind me, translate. Get me a build for Warframe, a loadout. Number one, number two, number three.")
         return " ".join(s.text.strip() for s in segs if s.no_speech_prob < 0.6).strip()
 
     def vosk_question():

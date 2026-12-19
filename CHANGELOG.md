@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- After showing a numbered video list she listens for 35 seconds without the wake word, so you can just say "number two".
+
 - Numbered video lists: "look for videos of WildHater" / "busca vídeos de…" shows 5 YouTube videos with title, channel and length; say "2", "number 3", "el segundo"… within 15 minutes to play one (on the phone page you get a Watch button).
 
 - YouTube: "a different one", "another one" or "otro vídeo de…" now skips videos she already played and reuses your last search instead of searching for the whole sentence.
