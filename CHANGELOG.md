@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- She no longer drops your town into every reply: your location is only used for weather, local places and "near me" questions.
+- Phone page: a language button next to the 🎤 (Auto / EN / ES) so the phone's speech recognition listens for the language you're actually speaking.
+
 - Night mode keeps her in her sleep pose (she wakes briefly when poked or spoken to, then dozes off again) instead of sitting with a "z".
 - Phone link from anywhere: the Connect window shows the PC's Tailscale address (works over mobile data or any Wi-Fi) and can set up Tailscale's private HTTPS link with one click, which also makes the phone's 🎤 work.
 

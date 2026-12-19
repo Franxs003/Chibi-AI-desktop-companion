@@ -28,3 +28,4 @@ footer button, #pairBtn { border:0; background:var(--accent); color:#fff; border
 #pair input { font-size:28px; letter-spacing:8px; width:200px; text-align:center; padding:8px; border:2px solid var(--accent); border-radius:12px; }
 #pairBtn { display:block; margin:14px auto; padding:0 28px; font-size:16px; }
 .err { color:#c33; min-height:1.4em; }
+#lang { font-size:13px; min-width:44px; padding:0 6px; background:#e7d6ca; color:var(--ink); }

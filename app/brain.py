@@ -483,7 +483,9 @@ class Brain:
         image: path to a screenshot Claude may look at; fresh: don't continue the chat."""
         system = SYSTEM.format(name=self.name, personality=self.personality,
                                date=datetime.date.today().strftime("%A, %B %d, %Y"),
-                               where=(f"The user lives in {self.location}; use that when they say here, my area, local, etc." if self.location else "If you need the user's location, ask them for their city."))
+                               where=((f"Only for weather, local places, 'near me', 'here' or time-zone questions: the user lives in "
+                                      f"{self.location}. Never mention their town or city otherwise - not in greetings, "
+                                      "small talk or jokes.") if self.location else "If you need the user's location, ask them for their city."))
         system += "\n" + (self.memory_fn() if self.memory_fn else "")
         system += ("\nIf the user tells you something worth remembering long-term about themselves "
                    "(name, likes, games they play, plans), save it with an ACTION line "

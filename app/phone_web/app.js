@@ -25,7 +25,7 @@ function add(text, who, buttons) {
   $("log").scrollTop = $("log").scrollHeight;
   if (who === "her" && speak && "speechSynthesis" in window) {
     const u = new SpeechSynthesisUtterance(text.replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/gu, ""));
-    u.lang = navigator.language || "en-US";
+    u.lang = (typeof micLang === "function" && micLang()) || navigator.language || "en-US";
     speechSynthesis.cancel();
     speechSynthesis.speak(u);
   }
@@ -117,7 +117,7 @@ $("mic").onclick = () => {
     return;
   }
   const r = new SR();
-  r.lang = navigator.language || "en-US";
+  r.lang = micLang() || navigator.language || "en-US";
   r.interimResults = false;
   $("mic").classList.add("on");
   r.onresult = (e) => send(e.results[0][0].transcript);
@@ -125,6 +125,17 @@ $("mic").onclick = () => {
   r.onerror = () => $("mic").classList.remove("on");
   r.start();
 };
+// which language the phone's speech recognition listens for (Auto = the phone's own language)
+const LANGS = [["Auto", ""], ["EN", "en-US"], ["ES", "es-ES"]];
+let langIdx = Math.max(0, LANGS.findIndex((l) => l[1] === (localStorage.getItem("companionMicLang") || "")));
+function micLang() { return LANGS[langIdx][1]; }
+function showLang() { $("lang").textContent = LANGS[langIdx][0]; }
+$("lang").onclick = () => {
+  langIdx = (langIdx + 1) % LANGS.length;
+  localStorage.setItem("companionMicLang", LANGS[langIdx][1]);
+  showLang();
+};
+showLang();
 $("voice").classList.toggle("off", !speak);
 $("voice").onclick = () => {
   speak = !speak;
