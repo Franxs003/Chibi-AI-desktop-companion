@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Screenshots go straight to Claude when the local model can't see pictures (checked with Ollama), instead of failing first. In local-only mode she says the model can't see and suggests one that can.
+- "Freed the graphics card" only happens (and is logged) when a model is actually loaded; alt-tabbing in and out of a game no longer repeats her "while you play" note.
+
 - "Something went wrong? Save a report" (menu, tray, or say "something went wrong"): writes one local text file with her last answers, settings (secrets hidden) and log lines.
 - Daily diary: once a day she writes a few lines about yesterday's chats (Claude in hybrid mode; lines not backed by the real chats are dropped) and can ask how things went. `diary: false` turns it off.
 - Update checker: once a day she checks GitHub for a newer release and says so once; "Check for updates" in the menu. Never downloads anything. `check_updates: false` turns it off.

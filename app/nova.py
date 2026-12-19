@@ -2234,7 +2234,10 @@ class Nova:
         (an 8 GB card can't hold a game and a 5 GB model at once without the FPS dropping)."""
         if not self.cfg.get("free_gpu_in_games", True):
             return
-        self._route_said = None
+        if not in_game:
+            self._left_game = time.time()
+        elif time.time() - getattr(self, "_left_game", 0) > 300:    # alt-tabbing back isn't a new game
+            self._route_said = None
         for b in {id(x): x for x in (self.brain, getattr(self, "phone_brain", None)) if x}.values():
             b.gaming = in_game
             if b.local:

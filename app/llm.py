@@ -31,6 +31,7 @@ class Local:
         self.key = key
         self.no_think = True        # ask thinking models (qwen3, deepseek-r1...) to answer straight away
         self.free_after = False     # give the graphics card back after each answer (while gaming)
+        self.vision, self.no_vision = set(), set()     # models known to see / not see pictures
 
     def _req(self, path, body=None, timeout=120):
         headers = {"Content-Type": "application/json"}
@@ -65,6 +66,8 @@ class Local:
         """messages: [{"role": "user"/"assistant", "content": "..."}]. image: path to a picture for the
         last user message (needs a vision model, e.g. qwen2.5-vl, llava, gemma3)."""
         msgs = [{"role": "system", "content": system}] + [dict(m) for m in messages]
+        if image and not self.can_see():
+            raise LocalError(f"{self.model} can't look at pictures")
         if image and os.path.exists(image):
             with open(image, "rb") as f:
                 b64 = base64.b64encode(f.read()).decode()
@@ -78,6 +81,9 @@ class Local:
         try:
             d = self._req("/chat/completions", body, timeout)
         except LocalError as e:
+            if image and "multimodal" in str(e).lower():
+                self.no_vision.add(self.model)                  # remember: don't send it pictures again
+                raise LocalError(f"{self.model} can't look at pictures")
             if not self.no_think or not str(e).startswith("4"):
                 raise
             self.no_think = False               # this server doesn't know that option
@@ -118,15 +124,38 @@ class Local:
         return sum(m.get("size_vram", 0) for m in d.get("models", [])) / 2**30
 
     def unload(self):
-        """Ollama: take the model out of video memory now (instead of after 5 idle minutes).
-        Other runners don't have this; they're left alone."""
+        """Ollama: take whatever model is loaded out of video memory now (instead of after 5 idle minutes).
+        Does nothing (and logs nothing) when no model is loaded. Other runners are left alone."""
         root = self.url[:-3]
-        if ":11434" not in root or not self.model:
+        if ":11434" not in root:
             return
-        req = urllib.request.Request(root + "/api/generate", json.dumps({"model": self.model, "keep_alive": 0}).encode(),
-                                     {"Content-Type": "application/json"})
-        try:
-            urllib.request.urlopen(req, timeout=20).read()
-            log.info("Freed the graphics card (%s unloaded for the game)", self.model)
-        except (urllib.error.URLError, OSError, ValueError) as e:
-            log.info("Couldn't unload the local model: %r", e)
+        loaded = [m.get("name") for m in (self._ollama("/api/ps") or {}).get("models", []) if m.get("name")]
+        for name in loaded:
+            req = urllib.request.Request(root + "/api/generate", json.dumps({"model": name, "keep_alive": 0}).encode(),
+                                         {"Content-Type": "application/json"})
+            try:
+                urllib.request.urlopen(req, timeout=20).read()
+                log.info("Freed the graphics card (%s unloaded for the game)", name)
+            except (urllib.error.URLError, OSError, ValueError) as e:
+                log.info("Couldn't unload the local model: %r", e)
+
+    def can_see(self, model=None):
+        """Can this model look at pictures? Ollama says so in /api/show; other runners: assume yes and
+        learn from the first refusal."""
+        model = model or self.model
+        if model in self.no_vision:
+            return False
+        if model in self.vision:
+            return True
+        root = self.url[:-3]
+        if ":11434" in root and model:
+            try:
+                req = urllib.request.Request(root + "/api/show", json.dumps({"model": model}).encode(),
+                                             {"Content-Type": "application/json"})
+                caps = json.loads(urllib.request.urlopen(req, timeout=4).read()).get("capabilities")
+                if caps is not None:
+                    (self.vision if "vision" in caps else self.no_vision).add(model)
+                    return "vision" in caps
+            except (urllib.error.URLError, OSError, ValueError):
+                pass
+        return True

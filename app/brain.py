@@ -398,7 +398,7 @@ class Brain:
         if self.mode != "claude" and getattr(self, "gaming", False):
             if self.mode == "local":
                 return None                 # a picture through the local model would eat the game's FPS
-        elif self.mode != "claude":
+        elif self.mode != "claude" and self.local and self.local.can_see():
             m = re.search(r"saved at: (.+?\.(?:png|jpg))", prompt)
             pic = image or (m.group(1) if m else None)
             r = self._local(system, re.sub(r"\(A screenshot.*?Read that image\.\)\n?", "", prompt, flags=re.S),
@@ -494,7 +494,10 @@ class Brain:
             self.backend = saved
 
     def _ask(self, system, prompt, question, on_status, context, stdin_text, image, fresh):
-        if self.mode != "claude":
+        if image and self.mode == "local" and self.local and not self.local.can_see():
+            return (f"My local model ({self.local.model}) can't see pictures 🙈 Pick one that can (like "
+                    "qwen2.5vl or gemma3:4b) in the local AI models window, or use hybrid mode so Claude looks.")
+        if self.mode != "claude" and not (image and self.local and not self.local.can_see()):
             local_prompt = prompt + (f"\n\n[Text the user gave you:]\n{stdin_text[:6000]}" if stdin_text else "")
             if fresh or time.time() - self.last > 600:
                 self.history = []
