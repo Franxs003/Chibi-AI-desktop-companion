@@ -1553,6 +1553,8 @@ class Nova:
                 return f"Okay, I'll react to {game} again!"
             self.save_cfg({"watch_muted": muted + [game]})
             return f"Got it, I won't comment on {game} anymore 🤐"
+        if kind == "move_me":
+            return self.move_me(str(a.get("dir") or ""), str(a.get("amount") or ""))
         if kind == "good_night":
             return self.good_night()
         if kind == "good_morning":
@@ -1956,6 +1958,9 @@ class Nova:
             if self.y >= g:
                 self.vy = 0
                 self.set_state("idle")
+            return
+        if getattr(self, "walk_to", None) is not None:
+            self.walk_step(now)
             return
         if self.state in self.HELD:
             return
@@ -2830,6 +2835,83 @@ class Nova:
                 out.append(r)
         msg = "\n".join(o for o in out if o) or "Done! ✔"
         threading.Thread(target=send, args=(msg,), daemon=True).start()
+
+    MOVE_PX = {"bit": 150, "": 320, "lot": 700}
+
+    def move_me(self, d, amount=""):
+        """Voice commands to move her (handy in games, where she's click-through)."""
+        stay = float(self.cfg.get("move_stay_seconds", 300))
+        if d in ("left", "right", "center"):
+            if self.perch:
+                rc = self.world.rect(self.perch)
+                lo, hi = (rc[0] - W / 2 + 40, rc[2] - W / 2 - 40) if rc else (self.x, self.x)
+            else:
+                l, r = self.span
+                lo, hi = l - 40, r - W + 40
+            if d == "center":
+                target = (lo + hi) / 2
+            elif amount == "edge":
+                target = lo if d == "left" else hi
+            else:
+                step = self.MOVE_PX.get(amount, 320)
+                target = self.x + (-step if d == "left" else step)
+            target = max(lo, min(hi, target))
+            if abs(target - self.x) < 10:
+                return random.choice(["I can't go any further that way~", "This is the edge already!"])
+            self.walk_to, self._walk_last = target, time.time()
+            self.mode_until = time.time() + stay + 30
+            return random.choice(["On my way~", "Okay, scooting over!", "Coming~"])
+        if d == "up":
+            cands = self.world.perch_candidates(self.own_hwnds(), self.area)
+            g = self.ground()
+            cx = self.x + W / 2
+            above = [(h, rc) for h in cands if h != self.perch
+                     for rc in [self.world.rect(h)] if rc and rc[1] - H + 8 < g - 40]
+            if not above:
+                return "There's no window above me to climb on 🤔"
+            hwnd = min(above, key=lambda hr: abs((hr[1][0] + hr[1][2]) / 2 - cx) + (g - hr[1][1]) * 0.3)[0]
+            self.walk_to = None
+            self.jump = (self.x, self.y, hwnd, time.time())
+            self.mode_until = time.time() + stay
+            return random.choice(["Hup! Up we go~", "Climbing up!"])
+        if d == "down":
+            if not self.perch:
+                return "I'm already on the floor~"
+            self.perch, self.walk_to = None, None
+            self.mode_until = time.time() + stay
+            return random.choice(["Hup! Going down~", "Wheee~"])
+        if d == "stay":
+            self.walk_to = None
+            self.set_state("sit" if "sit" in self.sprites.imgs else "idle", float(self.cfg.get("stay_seconds", 1800)))
+            return "Okay, I'll stay right here~"
+        if d == "free":
+            self.mode_until = 0
+            self.set_state("idle")
+            return "Yay, free to roam! 🎉"
+        return None
+
+    def walk_step(self, now):
+        """One step toward walk_to (pixels per second, so it's the same speed when frames are slower in games)."""
+        dt = min(0.2, now - getattr(self, "_walk_last", now))
+        self._walk_last = now
+        dx = self.walk_to - self.x
+        step = 220 * dt
+        if abs(dx) <= step:
+            self.x = self.walk_to
+            self.walk_to = None
+            if self.perch:
+                rc = self.world.rect(self.perch)
+                if rc:
+                    self.perch_dx = self.x - rc[0]
+            self.set_state("idle", max(1.0, self.mode_until - now) if self.mode_until else 0)
+            return
+        self.facing = 1 if dx > 0 else -1
+        self.x += step * self.facing
+        if self.perch:
+            rc = self.world.rect(self.perch)
+            if rc:
+                self.perch_dx = self.x - rc[0]
+        self.state = "walk"
 
     def start_jump(self):
         cands = self.world.perch_candidates(self.own_hwnds(), self.area)

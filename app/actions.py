@@ -478,6 +478,32 @@ def _spanish(t):
     return t
 
 
+def _move_me(t):
+    """'move a bit to the left', 'go up', 'get down', 'stay there', 'muévete a la derecha'..."""
+    t = re.sub(r"^(?:please |can you |could you |hey )", "", t)
+    amount = ("bit" if re.search(r"\b(a (little )?bit|a little|slightly|un poco|un poquito)\b", t) else
+              "lot" if re.search(r"\b(a lot|far|way over|mucho)\b", t) else
+              "edge" if re.search(r"\b(all the way|to the (edge|corner|end|side)|(left|right) (edge|corner|side)|"
+                                  r"al borde|a la esquina|del todo)\b", t) else "")
+    me = r"(?:move|go|walk|scoot|step|slide|run|shift|get|muévete|muevete|ve|camina|vete|pásate|pasate)"
+    if re.match(r"^" + me + r"(?: over)?(?: (?:a (?:little )?bit|a little|slightly|a lot|far|all the way|un poco|un poquito|mucho|del todo))?"
+                r"(?: (?:to|towards|over to|hacia|a))?(?: the| la)? (left|right|izquierda|derecha)"
+                r"(?: (?:a (?:little )?bit|a little|a lot|side|edge|corner|un poco|mucho|del todo))?(?: (?:of|de) (?:the|la) (?:screen|pantalla))?$", t):
+        d = "left" if re.search(r"\b(left|izquierda)\b", t) else "right"
+        return {"type": "move_me", "dir": d, "amount": amount}
+    if re.match(r"^(?:go|move|walk|ve|muévete|muevete) (?:to )?(?:the |al )?(?:middle|center|centre|centro)(?: of the screen| de la pantalla)?$", t):
+        return {"type": "move_me", "dir": "center", "amount": ""}
+    if re.match(r"^(?:go|move|jump|climb|get|hop) (?:back )?up(?: there| on (?:a|the|that) window)?$|^(?:sube|súbete|subete|salta arriba)( a la ventana)?$", t):
+        return {"type": "move_me", "dir": "up", "amount": ""}
+    if re.match(r"^(?:go|move|jump|climb|get|hop|come) (?:back )?down(?: from there| from the window)?$|^(?:baja|bájate|bajate)( de (ahí|ahi|la ventana))?$", t):
+        return {"type": "move_me", "dir": "down", "amount": ""}
+    if re.match(r"^(?:stay (?:there|here|put)|stop (?:moving|walking)|don'?t move|quédate (?:ahí|ahi|quieta)|quedate (?:ahi|quieta)|no te muevas)$", t):
+        return {"type": "move_me", "dir": "stay", "amount": ""}
+    if re.match(r"^(?:you can (?:move|walk|roam)(?: around)?(?: again)?|walk around|roam(?: around)?|puedes moverte(?: otra vez)?)$", t):
+        return {"type": "move_me", "dir": "free", "amount": ""}
+    return None
+
+
 def quick_parse(text, apps, routines=None):
     """Instant local commands (no Claude needed). Returns an action dict or None."""
     t = re.sub(r"[^\w\s.:/-]", "", text.lower()).strip()
@@ -489,6 +515,9 @@ def quick_parse(text, apps, routines=None):
     if m:
         t = m.group(1)
 
+    mv = _move_me(t)
+    if mv:
+        return mv
     if re.search(r"(full ?screen|pantalla completa)\b", t) and not re.search(r"\b(screenshot|look at|see)\b", t):
         off = re.search(r"\b(exit|leave|quit|stop|close|out of|get out|undo|turn off|disable|no|remove|minimi[sz]e|"
                         r"go back|back from|unfull ?screen|normal size|smaller|shrink|sal|salir|quita|quitar|"
@@ -648,7 +677,7 @@ MEDIA_TYPES = {"volume_up", "volume_down", "mute", "play_pause", "next", "previo
 KNOWN = set(re.findall(r"(?:^|\|)\s*([a-z_]+)(?=[\s(|]|$)", ACTION_HELP.split("Example:")[0], re.M)) | {
     "time", "song", "reminders", "bond", "streak", "clip_last", "flashcards_due", "watchlist", "check_games", "help",
     "news", "briefing", "history", "settings", "rps", "feed", "mute_game", "stop_coding", "undo_code",
-    "open_code_folder", "clipboard", "screen", "files"}
+    "open_code_folder", "clipboard", "screen", "files", "move_me", "good_night", "good_morning"}
 
 
 def _fix(a):
