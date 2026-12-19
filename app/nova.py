@@ -1126,6 +1126,10 @@ class Nova:
         self.asked_by_voice = by_voice
         self.ctl.followup_until = 0
         question = q
+        if self.video_list(q):
+            self.busy = False
+            self.set_state("idle")
+            return
         quick = self.actions.quick_parse(q, self.apps, self.routines)
         kwargs = {"context": self.context_text()}
         if quick and quick["type"] == "clipboard":
@@ -2671,6 +2675,8 @@ class Nova:
         from phone import PHONE_OK
         send = send or self.phone.send
         allowed = allowed or PHONE_OK
+        if self.video_list(text, send):
+            return
         a = self.actions.quick_parse(text, self.apps, self.routines)
         if a and a["type"] not in ("clipboard", "screen"):
             return self.phone_reply("", [a], send, allowed)
@@ -2701,6 +2707,80 @@ class Nova:
             self.history.add("📱 " + text, t, sources)
             self.events.put(("phone_reply", (t, acts, send, allowed)))
         threading.Thread(target=work, daemon=True, name="phone-ask").start()
+
+    LIST_ASK = re.compile(
+        r"^(?:hey \w+[,!]? )?(?:can you |could you |please )?(?:look for|search for|search|find|show me|list|give me|"
+        r"busca|búscame|buscame|muéstrame|muestrame|enséñame|ensename)\s+(?:me\s+)?(?:some |a few |a list of |the |unos |"
+        r"algunos )?(?:youtube )?(?:videos?|vídeos?)\s+(?:of|from|by|about|de|del|sobre)\s+(.+?)"
+        r"(?:\s+(?:on|en) youtube)?(?: please| por favor)?[.!?]*$", re.I)
+    LIST_PICK = re.compile(
+        r"^(?:play |open |put on |pon |ponme |abre )?(?:(?:the )?number |(?:el |la )?n[úu]mero |the |el |la |#)?"
+        r"([1-5]|one|two|three|four|five|first|second|third|fourth|fifth|uno|dos|tres|cuatro|cinco|"
+        r"primero|segundo|tercero|cuarto|quinto)(?:st|nd|rd|th)?(?: one| video| vídeo| please| por favor)?[.!]*$", re.I)
+    PICK_WORDS = {"one": 1, "first": 1, "uno": 1, "primero": 1, "two": 2, "second": 2, "dos": 2, "segundo": 2,
+                  "three": 3, "third": 3, "tres": 3, "tercero": 3, "four": 4, "fourth": 4, "cuatro": 4, "cuarto": 4,
+                  "five": 5, "fifth": 5, "cinco": 5, "quinto": 5}
+
+    def video_list(self, text, send=None):
+        """'look for videos of X' -> a numbered list of 5; then 'number 2' / 'el 2' plays that one.
+        send = the phone's sender (the phone gets a tap-to-watch button); None = here on the PC."""
+        import websearch
+        t = text.strip()
+        m = self.LIST_ASK.match(t)
+        if m:
+            query = m.group(1).strip(" ,.")
+
+            def go():
+                try:
+                    res = [r for r in websearch.youtube_search(query) if not r.get("live")][:5]
+                except Exception:
+                    log.exception("Video list search failed")
+                    res = []
+                if not res:
+                    msg = f"I couldn't find videos of \"{query}\" right now 😣"
+                else:
+                    self.yt_list = (time.time(), res)
+                    lines = []
+                    for i, r in enumerate(res, 1):
+                        title = r["title"] if len(r["title"]) <= 70 else r["title"][:67].rstrip() + "…"
+                        ln = r.get("length") or 0
+                        dur = f" ({ln // 60}:{ln % 60:02d})" if ln else ""
+                        lines.append(f"{i}. {title} — {r.get('channel', '')}{dur}")
+                    msg = (f"Here's what I found for \"{query}\" 📺\n" + "\n".join(lines)
+                           + "\nSay a number to play it~")
+                self.history.add(("📱 " if send else "") + text, msg)
+                if send:
+                    send(msg)
+                else:
+                    self.events.put(("say", (msg, 25)))
+            threading.Thread(target=go, daemon=True, name="video-list").start()
+            if not send:
+                self.say(f"Looking for videos of \"{query}\"… 🔎", 4)
+            return True
+        m = self.LIST_PICK.match(t)
+        when, res = getattr(self, "yt_list", (0, []))
+        if not m or not res or time.time() - when > 900:
+            return False                        # no recent list: "2" means something else
+        w = m.group(1).lower()
+        n = int(w) if w.isdigit() else self.PICK_WORDS.get(w, 0)
+        if not 1 <= n <= len(res):
+            msg = f"I only have {len(res)} on the list~ Pick 1 to {len(res)}."
+            send(msg) if send else self.say(msg, 5)
+            return True
+        v = res[n - 1]
+        url = f"https://www.youtube.com/watch?v={v['id']}"
+        msg = f"Number {n}: {v['title']} — {v.get('channel', '')} 📺"
+        self.history.add(("📱 " if send else "") + text, msg)
+        if send:
+            try:
+                send(msg, [{"label": "Watch on YouTube", "url": url}])
+            except TypeError:                   # Telegram: plain text only
+                send(msg + "\n" + url)
+        else:
+            webbrowser.open(url)
+            websearch.remember_channel(v, "video")
+            self.say("Now playing: " + msg, 6)
+        return True
 
     def phone_reply(self, text, acts, send=None, allowed=None):
         from phone import PHONE_OK

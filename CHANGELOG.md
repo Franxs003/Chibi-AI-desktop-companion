@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Numbered video lists: "look for videos of WildHater" / "busca vídeos de…" shows 5 YouTube videos with title, channel and length; say "2", "number 3", "el segundo"… within 15 minutes to play one (on the phone page you get a Watch button).
+
 - YouTube: "a different one", "another one" or "otro vídeo de…" now skips videos she already played and reuses your last search instead of searching for the whole sentence.
 - Phone page: she never sends an empty reply; dropped phone connections no longer fill the log with errors.
 - While gaming she gives up on a stuck local model after 15 seconds instead of 30, so Claude or the small model answers sooner.
