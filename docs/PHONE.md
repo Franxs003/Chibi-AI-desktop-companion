@@ -9,7 +9,7 @@ Talk to the companion from your phone while your PC does the thinking (local mod
 
 Windows may ask once whether Python / the app may use the network on **private** networks: allow it for private only.
 
-Away from home: install [Tailscale](https://tailscale.com) on the PC and the phone with the same account and use the PC's `100.x` address. Don't forward the port on your router.
+Away from home (mobile data, another Wi-Fi): install [Tailscale](https://tailscale.com) on the PC and the phone and sign in with the same account. The Connect window then shows the PC's Tailscale address. **Make a secure link** sets up Tailscale's private HTTPS address (needs MagicDNS and HTTPS certificates on in the Tailscale admin page); with it the phone's 🎤 works. Only your own devices can open it. Don't forward the port on your router.
 
 ## What it does
 - Chat with her; her picture changes with what she's doing; replies can be read aloud.

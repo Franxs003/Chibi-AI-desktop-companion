@@ -1961,6 +1961,11 @@ class Nova:
             self.set_state("idle")
 
         idle = idle_seconds()
+        if getattr(self, "night_mode", False) and "sleep" in self.sprites.imgs:
+            if (self.state not in ("sleep", "happy", "talking", "listening", "thinking", "dragged")
+                    and not self.busy and not self.bubble):
+                self.set_state("sleep")              # night mode: she sleeps, even while you're still up
+            return
         if idle > self.cfg.get("sleep_after_seconds", 300):
             if self.state != "sleep":
                 self.set_state("sleep")
@@ -2594,11 +2599,40 @@ class Nova:
             e.insert(0, f"http://{ip}:{port}")
             e.config(state="readonly")
             e.pack(pady=2)
+        from phonelink import tailscale_info, tailscale_serve
+        ts = tailscale_info()
+        tk.Label(win, text="Anywhere (mobile data, other Wi-Fi) with Tailscale on both devices:", bg="#fffaf5",
+                 fg=ink, justify="left").pack(anchor="w", pady=(10, 2))
+        if ts["https"]:
+            show = [ts["https"] + "   ← secure, the 🎤 works"]
+        elif ts["ip"]:
+            show = [f"http://{ts['ip']}:{port}"]
+        else:
+            show = []
+        for url in show:
+            e = tk.Entry(win, font=("Consolas", 12), fg=acc, bd=0, width=44, justify="center")
+            e.insert(0, url)
+            e.config(state="readonly")
+            e.pack(pady=2)
+        if not ts["installed"]:
+            tk.Label(win, text="Install Tailscale (free) on this PC and your phone and sign in with the same account.",
+                     bg="#fffaf5", fg="#8a7a70", wraplength=380, justify="left").pack(anchor="w")
+        elif not ts["ip"]:
+            tk.Label(win, text="Tailscale is installed but not connected: open it and sign in, then reopen this window.",
+                     bg="#fffaf5", fg="#8a7a70", wraplength=380, justify="left").pack(anchor="w")
+        elif not ts["https"]:
+            def secure():
+                ok, msg = tailscale_serve(port)
+                self.say(("🔒 Secure link ready: " if ok else "") + msg, 10)
+                win.destroy()
+                if ok:
+                    self.root.after(300, self.open_phone_link)
+            tk.Button(win, text="Make a secure link (lets the 🎤 work)", command=secure).pack(pady=2)
         tk.Label(win, text="2. Type this code there:", bg="#fffaf5", fg=ink).pack(anchor="w", pady=(10, 2))
         tk.Label(win, text=" ".join(code), font=("Consolas", 26, "bold"), bg="#fffaf5", fg=acc).pack()
         tk.Label(win, text="The code works once, for 10 minutes. Tip: in Chrome's menu choose\n"
                            "\"Add to Home screen\" to open her like an app.\n"
-                           "Away from home? Install Tailscale on both and use this PC's 100.x address.",
+                           "Never forward this port on your router: Tailscale keeps her private.",
                  bg="#fffaf5", fg="#8a7a70", justify="left").pack(anchor="w", pady=(10, 6))
         row = tk.Frame(win, bg="#fffaf5")
         row.pack(fill="x", pady=(4, 0))

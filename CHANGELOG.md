@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Night mode keeps her in her sleep pose (she wakes briefly when poked or spoken to, then dozes off again) instead of sitting with a "z".
+- Phone link from anywhere: the Connect window shows the PC's Tailscale address (works over mobile data or any Wi-Fi) and can set up Tailscale's private HTTPS link with one click, which also makes the phone's 🎤 work.
+
 - Phone link (step 1): a small private web page your Android phone opens over home Wi-Fi or Tailscale, paired once with a 6-digit code. Chat with her (her picture follows what she's doing), spoken replies, PC requests ("open Steam on my PC"), and phone actions as tap-to-open buttons: WhatsApp with your message written, YouTube, Maps directions, calls, apps. Off until "Connect your phone...". See docs/PHONE.md.
 
 - Night routine: she learns when you usually go to bed from when you're actually at the PC (split habits like 22:00 on some nights and 02:00 on others are handled with an early and a late time). Around your early time she switches on night mode (Windows Night light, volume down to 30%, no chatter or screen comments) and nudges once; on late nights she nudges once more. Never during games unless `night_in_games` is on. "Good night" / "buenas noches" starts it yourself; it turns off by itself in the morning or with "good morning". Night light has no official switch, so she learns it the first time you flip it yourself. Settings: `night_routine`, `night_auto`, `night_light`, `night_volume`, `night_earliest`, `night_latest`.

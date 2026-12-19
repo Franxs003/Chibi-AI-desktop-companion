@@ -52,6 +52,59 @@ def local_addresses():
     return sorted(out, key=lambda ip: (not ip.startswith(("192.168.", "10.", "172.")), ip.startswith("100.")))
 
 
+# ---------- Tailscale: reach the PC from anywhere (mobile data, other Wi-Fi) without opening it to the internet
+def tailscale_exe():
+    import shutil
+    exe = shutil.which("tailscale")
+    for p in (r"C:\Program Files\Tailscale\tailscale.exe", "/usr/bin/tailscale", "/usr/local/bin/tailscale"):
+        if not exe and os.path.exists(p):
+            exe = p
+    return exe
+
+
+def _ts(*args, timeout=8):
+    import subprocess
+    exe = tailscale_exe()
+    if not exe:
+        return None
+    try:
+        r = subprocess.run([exe, *args], capture_output=True, text=True, timeout=timeout,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return r.stdout if r.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def tailscale_info():
+    """{"installed", "ip", "name", "https"} - name is the PC's https://<name>.ts.net address when available."""
+    info = {"installed": bool(tailscale_exe()), "ip": None, "name": None, "https": None}
+    out = _ts("status", "--json")
+    if not out:
+        return info
+    try:
+        me = json.loads(out).get("Self") or {}
+    except ValueError:
+        return info
+    ips = [i for i in me.get("TailscaleIPs") or [] if "." in i]
+    info["ip"] = ips[0] if ips else None
+    info["name"] = (me.get("DNSName") or "").rstrip(".") or None
+    serve = _ts("serve", "status")
+    if serve and info["name"] and "https://" in serve:
+        info["https"] = "https://" + info["name"]
+    return info
+
+
+def tailscale_serve(port):
+    """Ask Tailscale to give this page a private HTTPS address (only your own devices can open it).
+    Run only when the user clicks the button. Returns (ok, message)."""
+    out = _ts("serve", "--bg", f"http://127.0.0.1:{port}", timeout=30)
+    if out is None:
+        return False, ("Tailscale couldn't make the secure link. In the Tailscale admin page, turn on "
+                       "MagicDNS and HTTPS certificates, then try again.")
+    info = tailscale_info()
+    return True, info.get("https") or "Secure link is on."
+
+
 # ---------- phone-side actions (returned as buttons; the phone opens them on your tap) ----------
 PC_WORDS = re.compile(r"(?i)\b(on|in|at) (my|the) (pc|computer|desktop|laptop)\b|\ben (el|mi) (pc|ordenador|computador)\b")
 PHONE_APPS = {   # name -> link that opens the app on Android (falls back to the website)
