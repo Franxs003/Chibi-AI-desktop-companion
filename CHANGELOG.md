@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Picking from a video list also understands "select four", "choose number 2", "I want the third one", "elige el dos".
+- Repeated voice phrases ("Good night. Good night.") and "good night <name>" start the night routine instead of going to the AI.
+- Speech recognition is primed with the YouTube channels she has played, so "WildHater" isn't heard as "will heater".
+
 - "Put the video on full screen" / "pon el vídeo en pantalla completa" (and "exit full screen") works on whichever monitor the video is on: YouTube uses its own full-screen key, other pages F11. Before, she searched YouTube for "on full screen".
 
 - After showing a numbered video list she listens for 35 seconds without the wake word, so you can just say "number two".

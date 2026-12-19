@@ -2714,7 +2714,8 @@ class Nova:
         r"algunos )?(?:youtube )?(?:videos?|vídeos?)\s+(?:of|from|by|about|de|del|sobre)\s+(.+?)"
         r"(?:\s+(?:on|en) youtube)?(?: please| por favor)?[.!?]*$", re.I)
     LIST_PICK = re.compile(
-        r"^(?:play |open |put on |pon |ponme |abre )?(?:(?:the )?number |(?:el |la )?n[úu]mero |the |el |la |#)?"
+        r"^(?:play |open |put on |pon |ponme |abre |select |choose |pick |watch |i want |let'?s (?:go with |watch )?|"
+        r"go with |elige |escoge |selecciona |quiero )?(?:(?:the )?number |(?:el |la )?n[úu]mero |the |el |la |#)?"
         r"([1-5]|one|two|three|four|five|first|second|third|fourth|fifth|uno|dos|tres|cuatro|cinco|"
         r"primero|segundo|tercero|cuarto|quinto)(?:st|nd|rd|th)?(?: one| video| vídeo)?[,]?(?: please| por favor)?[.!?]*$", re.I)
     PICK_WORDS = {"one": 1, "first": 1, "uno": 1, "primero": 1, "two": 2, "second": 2, "dos": 2, "segundo": 2,

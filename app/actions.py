@@ -485,6 +485,9 @@ def quick_parse(text, apps, routines=None):
         t = re.sub(r"^(hey |okay |ok )?(" + "|".join(map(re.escape, WAKE_NAMES)) + r")[, ]*", "", t)
     t = re.sub(r"^(please |can you |could you )", "", t).strip().rstrip(".").strip()   # "Quiet." from voice
     t = _spanish(t)
+    m = re.fullmatch(r"(.{3,40}?)[.,!\s]+\1", t)      # voice often repeats: "good night. good night"
+    if m:
+        t = m.group(1)
 
     if re.search(r"\b(full ?screen|pantalla completa)\b", t) and not re.search(r"\b(screenshot|look at|see)\b", t):
         off = re.search(r"\b(exit|leave|quit|stop|close|out of|get out|undo|turn off|disable|no|sal|salir|quita|quitar)\b", t)
@@ -507,7 +510,7 @@ def quick_parse(text, apps, routines=None):
         return yt
     if re.match(r"^(good ?night|night night|nighty night|g ?n|buenas noches|me voy a dormir|me voy a la cama|"
                 r"i'?m going to (bed|sleep)|going to (bed|sleep)|time (to|for) (bed|sleep)|"
-                r"(turn on |start |activate )?(the )?(night|sleep) (mode|routine)( on)?|modo noche)$", t):
+                r"(turn on |start |activate )?(the )?(night|sleep) (mode|routine)( on)?|modo noche)( \w+)?$", t):
         return {"type": "good_night"}
     if re.match(r"^(good ?morning|morning|buenos d[ií]as|(turn off |stop |end )(the )?(night|sleep) "
                 r"(mode|routine)|(night|sleep) (mode|routine) off)$", t):
