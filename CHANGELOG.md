@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Hybrid mode sends game builds, guides, tier lists, wikis and questions naming a website (e.g. overframe.gg) to Claude, which can search the web. If the local model answers with made-up code nobody asked for, Claude answers instead.
+
 - Screenshots go straight to Claude when the local model can't see pictures (checked with Ollama), instead of failing first. In local-only mode she says the model can't see and suggests one that can.
 - "Freed the graphics card" only happens (and is logged) when a model is actually loaded; alt-tabbing in and out of a game no longer repeats her "while you play" note.
 

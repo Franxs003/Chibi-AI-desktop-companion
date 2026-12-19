@@ -20,7 +20,12 @@ NEED_WEB = "NEED_WEB"
 # questions that clearly need the internet go straight to Claude in hybrid mode (no wasted local try)
 WEB_HINT = re.compile(r"\b(weather|forecast|news|latest|today|tonight|tomorrow|this week|price|cost|stock|score|"
                       r"who won|results?|release date|released|patch notes|search|look up|google|online|"
-                      r"open now|near me|tiempo|noticias|precio|busca)\b", re.I)
+                      r"open now|near me|tiempo|noticias|precio|busca|"
+                     # game help lives online: builds, guides, tier lists, wikis
+                     r"builds?|loadouts?|guides?|walkthrough|tier ?list|meta|wiki|reddit|best (?:mods?|weapons?|"
+                     r"gear|settings)|gu[ií]as?)\b"
+                     r"|\b[\w-]+\.(?:gg|com|net|org|io|wiki|tv|fandom)\b", re.I)
+CODE_ASKED = re.compile(r"(?i)\b(code|script|program|python|java|json|html|css|function|command|regex|sql|mod)\b")
 LOCAL_RULES = ("\nYou can't browse the web yourself. If answering a QUESTION needs current or online information (news, "
                "weather, prices, scores, release dates, anything after your training), reply with exactly NEED_WEB and "
                "nothing else. Requests to open, play, search or show something (YouTube, websites, apps) are NOT questions:"
@@ -512,6 +517,9 @@ class Brain:
                 reply = self._local_patient(sys_local, local_prompt, image, self.history[-8:])
                 if reply is not None and NEED_WEB in reply and self.mode == "local" and self.local_web:
                     reply = self._local_web(sys_local, question, local_prompt)
+            if reply and self.mode == "hybrid" and "```" in reply and not CODE_ASKED.search(question):
+                log.info("Local reply looked made up (code nobody asked for); asking Claude instead")
+                reply = None                                   # small models sometimes invent "tool code"
             if reply:
                 reply = _drop_unasked(question, reply)
             if reply is not None and NEED_WEB not in reply:
