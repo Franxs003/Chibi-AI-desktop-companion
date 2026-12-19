@@ -307,73 +307,93 @@ class Nova:
         self.c.bind("<Double-Button-1>", self.on_pat)
         self.c.bind("<Button-3>", self.on_menu)
 
+        # XP-style: a short main menu with categories that open sub-menus
         self.menu = tk.Menu(self.root, tearoff=0)
+        sub = lambda: tk.Menu(self.menu, tearoff=0)
+        act = lambda t, **kw: (lambda: self.do_actions("", [dict(type=t, **kw)]))
         self.menu.add_command(label=f"Ask {self.name}...", command=self.open_entry)
-        self.game_var = tk.BooleanVar(value=self.game_mode)
-        self.menu.add_checkbutton(label="Game mode (quiet, no wake word)",
-                                  variable=self.game_var, command=self.toggle_game)
         self.menu.add_command(label="Stop thinking (Esc)", command=self.cancel_job)
         self.menu.add_separator()
-        self.menu.add_command(label="Chat history...", command=self.open_history)
-        self.menu.add_command(label="Daily briefing", command=lambda: self.briefing(force=True))
-        self.menu.add_command(label="Reminders", command=lambda: self.do_actions("", [{"type": "reminders"}]))
-        cm = tk.Menu(self.menu, tearoff=0)
+
+        chat = sub()
+        chat.add_command(label="Chat window (conversation)", command=act("convo", on=True))
+        chat.add_command(label="Chat history...", command=self.open_history)
+        chat.add_command(label="Daily briefing", command=lambda: self.briefing(force=True))
+        chat.add_command(label="Today's summary", command=act("day_summary"))
+        chat.add_command(label="What can you do?", command=act("help"))
+        self.menu.add_cascade(label="💬 Chat", menu=chat)
+
+        fun = sub()
+        from play import SNACKS
+        fm = tk.Menu(fun, tearoff=0)
+        for n, (icon, _) in SNACKS.items():
+            fm.add_command(label=f"{icon} {n.title()}", command=lambda n=n: self.do_actions("", [{"type": "feed", "snack": n}]))
+        fun.add_cascade(label="Give a snack", menu=fm)
+        fun.add_command(label="Rock paper scissors", command=act("rps"))
+        fun.add_command(label="Throw a paper plane", command=act("paper_plane"))
+        fun.add_command(label="Leave a sticky note...", command=lambda: self.prompt_action(
+            "Sticky note", "What should the note say?", "sticky", "text"))
+        fun.add_command(label="Sticker book", command=act("stickers"))
+        fun.add_command(label="Our bond", command=act("bond"))
+        self.menu.add_cascade(label="🎉 Fun", menu=fun)
+
+        work = sub()
+        work.add_command(label="Reminders", command=act("reminders"))
+        work.add_command(label="Focus timer: start / stop", command=self.toggle_focus)
+        sm = tk.Menu(work, tearoff=0)
+        sm.add_command(label="Quiz me...", command=lambda: self.prompt_action("Quiz", "Quiz you about what?", "quiz", "topic"))
+        sm.add_command(label="Make flashcards...", command=lambda: self.prompt_action("Flashcards", "Flashcards about what?",
+                                                                                     "make_cards", "topic"))
+        sm.add_command(label="Study my flashcards", command=act("flashcards"))
+        work.add_cascade(label="Study", menu=sm)
+        cm = tk.Menu(work, tearoff=0)
         for label, kind in (("Open code folder", "open_code_folder"), ("Choose code folder...", "pick_code_folder"),
                             ("Stop coding", "stop_coding"), ("Undo last code changes", "undo_code")):
-            cm.add_command(label=label, command=lambda k=kind: self.do_actions("", [{"type": k}]))
-        self.menu.add_cascade(label="Coding", menu=cm)
-        self.watch_var = tk.BooleanVar(value=bool(self.cfg.get("watch_screen", False)))
-        self.menu.add_checkbutton(label="Watch my screen && react", variable=self.watch_var,
-                                  command=lambda: self.do_actions("", [{"type": "watch", "on": self.watch_var.get()}]))
-        self.menu.add_command(label="Don't react to this game", command=lambda: self.do_actions("", [{"type": "mute_game"}]))
-        self.menu.add_command(label="Chat window (conversation)", command=lambda: self.do_actions("", [{"type": "convo", "on": True}]))
-        pm = tk.Menu(self.menu, tearoff=0)
+            cm.add_command(label=label, command=act(kind))
+        work.add_cascade(label="Coding", menu=cm)
+        import actions
+        self.actions = actions
+        self.routines = actions.load_routines(self.cfg)
+        if self.routines:
+            rm = tk.Menu(work, tearoff=0)
+            for n in self.routines:
+                rm.add_command(label=n.title(), command=lambda n=n: self.do_actions("", [{"type": "routine", "name": n}]))
+            work.add_cascade(label="Routines", menu=rm)
+        self.menu.add_cascade(label="📋 Productivity", menu=work)
+
+        pm = sub()
         for label, a in (("How's my PC?", {"type": "pc_health"}), ("Clipboard history", {"type": "clip_history"}),
                          ("Find a file...", None), ("Switch sound device", {"type": "audio_output", "device": ""}),
                          ("Steam downloads", {"type": "steam"}), ("Run my code project", {"type": "run_project"}),
                          ("Show desktop", {"type": "window", "op": "show_desktop"})):
             pm.add_command(label=label, command=(lambda a=a: self.do_actions("", [a])) if a else
                            lambda: self.prompt_action("Find a file", "What should I look for?", "find_file", "query"))
-        self.menu.add_cascade(label="PC", menu=pm)
-        sm = tk.Menu(self.menu, tearoff=0)
-        sm.add_command(label="Quiz me...", command=lambda: self.prompt_action("Quiz", "Quiz you about what?", "quiz", "topic"))
-        sm.add_command(label="Make flashcards...", command=lambda: self.prompt_action("Flashcards", "Flashcards about what?",
-                                                                                     "make_cards", "topic"))
-        sm.add_command(label="Study my flashcards", command=lambda: self.do_actions("", [{"type": "flashcards"}]))
-        self.menu.add_cascade(label="Study", menu=sm)
-        self.menu.add_command(label="Today's summary", command=lambda: self.do_actions("", [{"type": "day_summary"}]))
-        self.menu.add_command(label="AI usage", command=lambda: __import__("usage").open_usage(self))
-        self.menu.add_command(label="Focus timer: start / stop", command=self.toggle_focus)
-        import actions
-        self.actions = actions
-        self.routines = actions.load_routines(self.cfg)
-        if self.routines:
-            rm = tk.Menu(self.menu, tearoff=0)
-            for n in self.routines:
-                rm.add_command(label=n.title(), command=lambda n=n: self.do_actions("", [{"type": "routine", "name": n}]))
-            self.menu.add_cascade(label="Routines", menu=rm)
-        from play import SNACKS
-        fm = tk.Menu(self.menu, tearoff=0)
-        for n, (icon, _) in SNACKS.items():
-            fm.add_command(label=f"{icon} {n.title()}", command=lambda n=n: self.do_actions("", [{"type": "feed", "snack": n}]))
-        self.menu.add_cascade(label="Give a snack", menu=fm)
-        self.menu.add_command(label="Rock paper scissors", command=lambda: self.do_actions("", [{"type": "rps"}]))
-        self.menu.add_command(label="Our bond", command=lambda: self.do_actions("", [{"type": "bond"}]))
-        self.menu.add_command(label="Sticker book", command=lambda: self.do_actions("", [{"type": "stickers"}]))
-        self.menu.add_command(label="Leave a sticky note...", command=lambda: self.prompt_action(
-            "Sticky note", "What should the note say?", "sticky", "text"))
-        self.menu.add_command(label="Throw a paper plane", command=lambda: self.do_actions("", [{"type": "paper_plane"}]))
-        self.menu.add_separator()
+        pm.add_separator()
+        self.watch_var = tk.BooleanVar(value=bool(self.cfg.get("watch_screen", False)))
+        pm.add_checkbutton(label="Watch my screen && react", variable=self.watch_var,
+                           command=lambda: self.do_actions("", [{"type": "watch", "on": self.watch_var.get()}]))
+        pm.add_command(label="Don't react to this game", command=act("mute_game"))
+        self.menu.add_cascade(label="🖥️ PC", menu=pm)
+
+        modes = sub()
+        self.game_var = tk.BooleanVar(value=self.game_mode)
+        modes.add_checkbutton(label="Game mode (quiet, no wake word)", variable=self.game_var, command=self.toggle_game)
+        modes.add_command(label="Night mode on / off", command=self.toggle_night)
         self.mute_var = tk.BooleanVar(value=not self.cfg.get("voice", {}).get("enabled", True))
-        self.menu.add_checkbutton(label="Mute her voice", variable=self.mute_var, command=self.toggle_mute)
+        modes.add_checkbutton(label="Mute her voice", variable=self.mute_var, command=self.toggle_mute)
+        self.menu.add_cascade(label="🌙 Modes", menu=modes)
+
+        setup = sub()
+        setup.add_command(label="Settings...", command=self.open_settings)
+        setup.add_command(label="Connect your phone...", command=self.open_phone_link)
+        setup.add_command(label="AI usage", command=lambda: __import__("usage").open_usage(self))
+        setup.add_command(label="Check for updates", command=lambda: self.check_updates(True))
+        setup.add_separator()
+        setup.add_command(label="Something went wrong? Save a report", command=self.save_report)
+        setup.add_command(label="Open error log", command=self.open_log)
+        self.menu.add_cascade(label="⚙️ Settings", menu=setup)
+
         self.menu.add_separator()
-        self.menu.add_command(label="What can you do?", command=lambda: self.do_actions("", [{"type": "help"}]))
-        self.menu.add_command(label="Settings...", command=self.open_settings)
-        self.menu.add_command(label="Open error log", command=self.open_log)
-        self.menu.add_command(label="Something went wrong? Save a report", command=self.save_report)
-        self.menu.add_command(label="Check for updates", command=lambda: self.check_updates(True))
-        self.menu.add_command(label="Night mode on / off", command=self.toggle_night)
-        self.menu.add_command(label="Connect your phone...", command=self.open_phone_link)
         self.menu.add_command(label="Hide", command=self.toggle_visible)
         self.menu.add_command(label="Restart", command=self.restart)
         self.menu.add_command(label="Quit", command=self.quit)

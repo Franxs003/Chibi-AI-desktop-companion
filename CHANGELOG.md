@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Her right-click menu is now short and grouped XP-style: Chat, Fun, Productivity, PC, Modes and Settings open sub-menus; Ask, Stop thinking, Hide, Restart and Quit stay on top.
+
 - Move her by voice (handy in games, where she's click-through): "move a bit to the right", "go left", "move all the way to the left", "go to the middle", "go up" (jumps onto the nearest window above), "get down", "stay there", "you can move again"; Spanish too ("muévete un poco a la izquierda", "sube", "bájate", "quédate ahí"). On a window she walks along it. After a move she stays put for 5 minutes (`move_stay_seconds`).
 
 - While a game is in front she's click-through: clicks that land on her go to the game (no accidental pokes, drags or pats, and the game keeps focus). Alt-tab out and she's clickable again. Setting: `click_through_in_games`.
