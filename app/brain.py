@@ -371,9 +371,10 @@ class Brain:
             return None
         return data.get("result") or ""
 
-    def quick(self, prompt, timeout=180):
-        """A one-off job with no tools and no chat session (quizzes, flashcards). None if it failed."""
-        if self.mode != "claude":
+    def quick(self, prompt, timeout=180, prefer_claude=False):
+        """A one-off job with no tools and no chat session (quizzes, flashcards). None if it failed.
+        prefer_claude: in hybrid mode go straight to Claude (for jobs a small local model gets wrong)."""
+        if self.mode == "local" or (self.mode == "hybrid" and not (prefer_claude and find_claude())):
             r = self._local("You are a helpful study assistant. Follow the requested format exactly.", prompt,
                             max_tokens=2000, timeout=timeout)
             if r is not None or self.mode == "local":

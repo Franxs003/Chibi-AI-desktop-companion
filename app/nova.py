@@ -19,6 +19,7 @@ import re
 import subprocess
 import sys
 import threading
+import webbrowser
 import time
 import tkinter as tk
 
@@ -352,6 +353,8 @@ class Nova:
         self.menu.add_command(label="What can you do?", command=lambda: self.do_actions("", [{"type": "help"}]))
         self.menu.add_command(label="Settings...", command=self.open_settings)
         self.menu.add_command(label="Open error log", command=self.open_log)
+        self.menu.add_command(label="Something went wrong? Save a report", command=self.save_report)
+        self.menu.add_command(label="Check for updates", command=lambda: self.check_updates(True))
         self.menu.add_command(label="Hide", command=self.toggle_visible)
         self.menu.add_command(label="Restart", command=self.restart)
         self.menu.add_command(label="Quit", command=self.quit)
@@ -366,7 +369,11 @@ class Nova:
         self.settings_win = None
         self.fg_title = ""
         self.brain = Brain(self.name, self.cfg.get("model", ""), self.cfg.get("effort", ""), self.cfg.get("location", ""))
-        self.brain.memory_fn = self.memory.prompt
+        from diary import Diary
+        self.diary = Diary()
+        self.brain.memory_fn = self.remembered
+        threading.Thread(target=self.diary_loop, daemon=True, name="diary").start()
+        threading.Thread(target=self.update_loop, daemon=True, name="updates").start()
         self.brain.personality = self.char.personality
         self.setup_ai(self.brain)
         self.coder = Brain(self.name, self.cfg.get("model", ""))      # separate, so you can chat while she codes
@@ -509,6 +516,65 @@ class Nova:
         from history import open_history
         open_history(self)
 
+    def remembered(self):
+        """Facts she knows about you + her diary of the last few days."""
+        return self.memory.prompt() + (self.diary.prompt() if self.cfg.get("diary", True) else "")
+
+    def diary_loop(self):
+        """Once a day, write a few lines about yesterday's chats. Waits while you game (no GPU use then)."""
+        time.sleep(90)
+        while True:
+            try:
+                if self.cfg.get("diary", True) and not self.in_game and not self.busy:
+                    for day in self.diary.pending(self.history.items):
+                        ask = lambda p: self.brain.quick(p, prefer_claude=True)    # noqa: E731
+                        if self.in_game or not self.diary.write(day, self.history.items, ask):
+                            break
+            except Exception:
+                log.exception("Diary failed")
+            time.sleep(1800)
+
+    def update_loop(self):
+        time.sleep(120)
+        while True:
+            if self.cfg.get("check_updates", True):
+                self.check_updates(False)
+            time.sleep(6 * 3600)
+
+    def check_updates(self, asked=False):
+        """Say when a newer version is on GitHub (asked=True: check now and always answer)."""
+        def work():
+            import updates
+            from branding import VERSION
+            got = updates.check(force=asked)
+            if got:
+                self.update_url = got[1]
+                self.later(f"✨ Version {got[0]} is out (you have {VERSION})! I opened the download page~"
+                           if asked else f"✨ A new version of me is out: {got[0]} (you have {VERSION})! "
+                           "Right-click me → Check for updates to get it~", 10)
+                if asked:
+                    webbrowser.open(got[1])
+            elif asked:
+                self.later(f"You're up to date! (version {VERSION}) ✅" if updates.latest() is not None
+                           else "I couldn't reach GitHub to check right now~", 5)
+        threading.Thread(target=work, daemon=True, name="update-check").start()
+
+    def save_report(self, quiet=False):
+        """One file with her last answers, settings (secrets hidden) and log lines - stays on this PC."""
+        import report
+        try:
+            path = report.save(self)
+        except Exception:
+            log.exception("Report failed")
+            return None if quiet else self.say("I couldn't write the report, sorry! 😣", 5)
+        quiet or self.say("Saved what just happened to a report file 📝 Add a line about what went wrong, "
+                 "then send it over!", 8)
+        try:
+            os.startfile(path) if os.name == "nt" else subprocess.Popen(["xdg-open", path])
+        except Exception:
+            log.exception("Couldn't open the report")
+        return None
+
     def open_log(self):
         if os.path.exists(storage.LOG):
             os.startfile(storage.LOG)
@@ -564,6 +630,7 @@ class Nova:
                 pystray.MenuItem("Stop thinking", ev("cancel")),
                 pystray.MenuItem("Chat history", ev("history")),
                 pystray.MenuItem("Settings", ev("settings")),
+                pystray.MenuItem("Something went wrong? Save a report", ev("report")),
                 pystray.MenuItem("Restart", ev("restart")),
                 pystray.MenuItem("Quit", ev("quit")))
             self.tray = pystray.Icon(APP_ID, icon, self.name, menu)
@@ -1350,6 +1417,12 @@ class Nova:
                 return f"Okay, I'll react to {game} again!"
             self.save_cfg({"watch_muted": muted + [game]})
             return f"Got it, I won't comment on {game} anymore 🤐"
+        if kind == "updates":
+            self.check_updates(True)
+            return "Checking for a new version... 🔎"
+        if kind == "report":
+            self.save_report(quiet=True)
+            return "Saved what just happened to a report file and opened it 📝 Add a line about what went wrong!"
         if kind == "help":
             if reply == self.later:
                 from companion import open_help
@@ -1678,6 +1751,8 @@ class Nova:
             elif kind == "restart":
                 self.restart()
                 return
+            elif kind == "report":
+                self.save_report()
 
     # ---------- behaviour ----------
     def behave(self, now):

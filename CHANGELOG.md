@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- "Something went wrong? Save a report" (menu, tray, or say "something went wrong"): writes one local text file with her last answers, settings (secrets hidden) and log lines.
+- Daily diary: once a day she writes a few lines about yesterday's chats (Claude in hybrid mode; lines not backed by the real chats are dropped) and can ask how things went. `diary: false` turns it off.
+- Update checker: once a day she checks GitHub for a newer release and says so once; "Check for updates" in the menu. Never downloads anything. `check_updates: false` turns it off.
+- Spanish commands like "abre steam", "cierra spotify", "pon un temporizador de 10 minutos", "recuérdame en 15 minutos…" and "sube el volumen a 50" now run instantly without the AI.
+
 - YouTube shows creators' own titles instead of YouTube's machine translations (e.g. Spanish channels for English users). Dates and ranking still come from the English page so "latest"/"first" keep working. Optional `youtube_language` setting.
 - Messages she pastes for you (e.g. typing on Discord) no longer land in her clipboard history.
 - No more silent hangs: if the local model is slow she says so after 12 s (`slow_note_after`); after 30 s (`local_timeout`) hybrid mode hands the question to Claude, and local mode retries once with a small model.

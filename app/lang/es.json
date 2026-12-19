@@ -186,5 +186,7 @@
  "✔ installed": "✔ instalado",
  "✖ Deny": "✖ Denegar",
  "✖ Not quite. ": "✖ Casi. ",
- "📁 Add a folder of pictures (auto-match by file name)": "📁 Añadir una carpeta de imágenes (se asignan por nombre de archivo)"
+ "📁 Add a folder of pictures (auto-match by file name)": "📁 Añadir una carpeta de imágenes (se asignan por nombre de archivo)",
+ "Something went wrong? Save a report": "¿Algo salió mal? Guardar un informe",
+ "Check for updates": "Buscar actualizaciones"
 }

@@ -456,12 +456,35 @@ def play_youtube(action, reply=None):
     return f"Playing \"{q}\" on YouTube! " + ("🎵" if kind == "music" else "📺" if kind == "video" else "▶️")
 
 
+SPANISH = [   # common Spanish commands -> the English ones the matcher knows (instant, no AI needed)
+    (r"^(abre|abrir|ábreme|abreme|inicia|lanza)\b", "open"),
+    (r"^(cierra|cerrar|ciérrame|cierrame)\b", "close"),
+    (r"^(pon|ponme|crea)( un)? (temporizador|timer|cronómetro|cronometro) (de|para|por) ", "set a timer for "),
+    (r"^(recuérdame|recuerdame) en ", "remind me in "),
+    (r"^(sube|baja|pon|cambia)( el)? volumen (a|al) ", "set volume to "),
+    (r"\b(minutos?)\b", "minutes"), (r"\b(segundos?)\b", "seconds"), (r"\b(horas?)\b", "hours"),
+    (r" por favor$", ""),
+]
+
+
+def _spanish(t):
+    if not re.match(r"^(abr|ábr|inici|lanz|cierr|cerr|ciérr|pon|crea|recu|sube|baja|cambia)", t):
+        return t
+    for pat, rep in SPANISH:
+        t = re.sub(pat, rep, t)
+    m = re.match(r"^remind me in (.+? (?:minutes|seconds|hours)) (?:a |para )?(.+)$", t)
+    if m:
+        t = f"remind me in {m.group(1)} to {m.group(2)}"
+    return t
+
+
 def quick_parse(text, apps, routines=None):
     """Instant local commands (no Claude needed). Returns an action dict or None."""
     t = re.sub(r"[^\w\s.:/-]", "", text.lower()).strip()
     if WAKE_NAMES:      # "hey <her name>, open steam" -> "open steam"
         t = re.sub(r"^(hey |okay |ok )?(" + "|".join(map(re.escape, WAKE_NAMES)) + r")[, ]*", "", t)
     t = re.sub(r"^(please |can you |could you )", "", t).strip().rstrip(".").strip()   # "Quiet." from voice
+    t = _spanish(t)
 
     for name in routines or ():
         if re.match(r"^((start|begin|activate|run|turn on) )?(the |my )?" + re.escape(name) + r"( on| go)?$", t):
@@ -478,6 +501,13 @@ def quick_parse(text, apps, routines=None):
     yt = _quick_youtube(t)
     if yt:
         return yt
+    if re.match(r"^(save |make |send |write )?(a )?(problem |bug |error )?report( (a|the|this) (problem|bug))?$"
+                r"|^report (a|the|this) (problem|bug)$|^(something|that) (went|was) wrong$"
+                r"|^(eso|algo) (sali[oó]|fue) mal$", t):
+        return {"type": "report"}
+    if re.match(r"^(check |look )(for )?(an? |any )?(new )?(updates?|version)( for you)?$"
+                r"|^(is there|are there) (an? |any )?(new )?(updates?|version)( out)?$|^busca actualizaciones$", t):
+        return {"type": "updates"}
     m = re.match(r"^(set |turn |put |change )?(the |my )?volume (to |at |down to |up to )?(\d{1,3})( percent|%)?$", t)
     if m:
         return {"type": "volume", "level": int(m.group(4))}

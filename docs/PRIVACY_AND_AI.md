@@ -39,6 +39,10 @@ Settings should clearly distinguish:
 | Watch while playing | off | A screenshot now and then (deleted after use; private apps skipped) | Claude, or the local model |
 | Phone link | off | Messages with the user's own bot | Telegram |
 | Smart comments | on | A one-line description of what's on screen (app/game/song name) | Claude, or the local model |
+| YouTube search | when asked | The search words only | YouTube |
+| Update check | on (`check_updates`) | A plain request for the latest release, once a day (no data about the user) | GitHub API |
+| Daily diary | on (`diary`) | One day's chat history, once a day, to write a few diary lines (stored in `diary.json` on the PC) | Claude in Claude/hybrid mode, else the local model |
+| Problem report | only when asked | Nothing: the report is a local text file (secrets, location and Telegram settings hidden); the user decides whether to share it | — |
 
 Stored on the PC only: settings, chat history, memory, notes, reminders, usage, day log, streak, flashcards. Clipboard history is kept in memory only and never saved.
 

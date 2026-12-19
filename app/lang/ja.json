@@ -186,5 +186,7 @@
  "✔ installed": "✔ インストール済み",
  "✖ Deny": "✖ 拒否",
  "✖ Not quite. ": "✖ おしい！ ",
- "📁 Add a folder of pictures (auto-match by file name)": "📁 画像フォルダーを追加（ファイル名で自動マッチ）"
+ "📁 Add a folder of pictures (auto-match by file name)": "📁 画像フォルダーを追加（ファイル名で自動マッチ）",
+ "Something went wrong? Save a report": "問題が起きた？レポートを保存",
+ "Check for updates": "アップデートを確認"
 }

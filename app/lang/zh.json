@@ -186,5 +186,7 @@
  "✔ installed": "✔ 已安装",
  "✖ Deny": "✖ 拒绝",
  "✖ Not quite. ": "✖ 不太对哦。",
- "📁 Add a folder of pictures (auto-match by file name)": "📁 添加图片文件夹（按文件名自动匹配）"
+ "📁 Add a folder of pictures (auto-match by file name)": "📁 添加图片文件夹（按文件名自动匹配）",
+ "Something went wrong? Save a report": "出问题了？保存报告",
+ "Check for updates": "检查更新"
 }
