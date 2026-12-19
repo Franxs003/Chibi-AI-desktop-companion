@@ -542,6 +542,27 @@ def quick_parse(text, apps, routines=None):
                  r"|^(?:message|text) (?:on |in )?(discord|whatsapp|telegram)$", t)
     if m:
         return {"type": "compose", "app": next(g for g in m.groups() if g)}
+    m = re.match(r"^(?:use|switch to|change to|go back to|answer with|usa|cambia a)(?: the| your| my| el| tu)? "
+                 r"(claude|cloud|gaming|small|smaller|tiny|light|lite|fast|normal|usual|default|big|main|local|automatic|auto|"
+                 r"pequeño|pequeno|normal)(?: model| brain| ai| ia| modelo| cerebro)?(?: now| for now| please| ahora| por favor)?$", t)
+    if m:
+        w = m.group(1)
+        return {"type": "brain", "use": "claude" if w in ("claude", "cloud") else
+                "small" if w in ("gaming", "small", "smaller", "tiny", "light", "lite", "fast", "pequeño", "pequeno") else
+                "normal" if w in ("big", "main", "local", "normal", "usual") else "auto"}
+    m = re.match(r"^(?:whats|what is|hows|how is|how will|whatll)(?: the)? weather(?: be| like)*(?: (today|tonight|tomorrow|now|right now))?"
+                 r"(?: (?:in|at|for) ([a-z][a-z .'-]{1,40}?))?(?: (today|tomorrow|now))?$"
+                 r"|^weather(?: (today|tomorrow|now))?(?: (?:in|for) ([a-z][a-z .'-]{1,40}))?$"
+                 r"|^(?:is it|will it) (?:going to )?(?:rain|be (?:cold|hot|sunny))(?: (today|tonight|tomorrow))?$"
+                 r"|^(?:qu[eé] tiempo hace|qu[eé] tiempo har[aá]|va a llover|el tiempo)(?: (hoy|mañana|manana))?(?: en ([a-z ]{2,40}))?$", t)
+    if m and not re.search(r"\b(game|warframe|in game|minecraft)\b", t):
+        g = [x for x in m.groups() if x]
+        day = next((x for x in g if x in ("tomorrow", "mañana", "manana")), "")
+        place = next((x for x in g if x not in ("today", "tonight", "tomorrow", "now", "right now", "hoy",
+                                                  "mañana", "manana")), "")
+        return {"type": "weather", "day": "tomorrow" if day else "today", "place": place.strip()}
+    if re.match(r"^(?:come|get|walk) (?:over )?here(?: please)?$|^come to me$|^ven(?: aqu[ií]| aca| acá)?$|^ven conmigo$", t):
+        return {"type": "move_me", "dir": "here", "amount": ""}
     mv = _move_me(t)
     if mv:
         return mv
@@ -704,7 +725,7 @@ MEDIA_TYPES = {"volume_up", "volume_down", "mute", "play_pause", "next", "previo
 KNOWN = set(re.findall(r"(?:^|\|)\s*([a-z_]+)(?=[\s(|]|$)", ACTION_HELP.split("Example:")[0], re.M)) | {
     "time", "song", "reminders", "bond", "streak", "clip_last", "flashcards_due", "watchlist", "check_games", "help",
     "news", "briefing", "history", "settings", "rps", "feed", "mute_game", "stop_coding", "undo_code",
-    "open_code_folder", "clipboard", "screen", "files", "move_me", "good_night", "good_morning", "compose"}
+    "open_code_folder", "clipboard", "screen", "files", "move_me", "good_night", "good_morning", "compose", "brain", "weather"}
 
 
 def _fix(a):

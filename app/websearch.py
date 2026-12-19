@@ -60,6 +60,38 @@ def weather(place, timeout=15):
         return ""
 
 
+def weather_data(place, timeout=12):
+    """wttr.in data for a place (free, no key), or None."""
+    url = "https://wttr.in/" + urllib.parse.quote(place or "") + "?format=j1"
+    try:
+        import json
+        return json.loads(urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout).read())
+    except Exception as e:
+        log.warning("Weather lookup failed: %r", e)
+        return None
+
+
+def weather_line(d, day="today", place=""):
+    """One friendly bubble line from weather_data()."""
+    icon = lambda desc: ("⛈️" if "thunder" in desc else "🌧️" if re.search("rain|drizzle|shower", desc) else    # noqa: E731
+                         "❄️" if re.search("snow|sleet|ice", desc) else "🌫️" if re.search("fog|mist", desc) else
+                         "☁️" if re.search("cloud|overcast", desc) else "☀️")
+    where = f" in {place.title()}" if place else ""
+    days = d.get("weather", [])
+    i = 1 if day == "tomorrow" and len(days) > 1 else 0
+    w = days[i] if days else {}
+    rain = max((int(h.get("chanceofrain", 0)) for h in w.get("hourly", [{}])), default=0)
+    span = f"{w.get('mintempC', '?')}–{w.get('maxtempC', '?')}°C"
+    rain_txt = f", rain chance up to {rain}% ☔" if rain >= 40 else ""
+    if i == 1:
+        desc = w["hourly"][4]["weatherDesc"][0]["value"] if w.get("hourly") else ""
+        return f"{icon(desc.lower())} Tomorrow{where}: {desc.lower() or 'mixed'}, {span}{rain_txt}"
+    c = d["current_condition"][0]
+    desc = c["weatherDesc"][0]["value"]
+    return (f"{icon(desc.lower())} Right now{where}: {desc.lower()}, {c['temp_C']}°C (feels like {c['FeelsLikeC']}°C). "
+            f"Today {span}{rain_txt}")
+
+
 def youtube_results_url(query):
     return "https://www.youtube.com/results?" + urllib.parse.urlencode({"search_query": query})
 

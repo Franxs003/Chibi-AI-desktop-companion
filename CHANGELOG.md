@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- If the local model says it did something ("Turning the volume up!") without actually doing it, hybrid mode now asks Claude instead.
+- A small tag under her answers shows which brain replied (🖥️ local model or ☁️ Claude). Setting: `show_brain`.
+- Choose her brain by voice: "use Claude", "use the gaming model", "use your normal model" (even in games), "go back to automatic".
+- Instant weather without the AI: "what's the weather", "…tomorrow", "…in Madrid", "is it going to rain", "qué tiempo hace", "va a llover mañana".
+- "Come here" / "ven aquí": she walks to your mouse (or pops over to the monitor it's on).
+- The tray icon's menu is grouped too: Chat, Modes (game mode, night mode) and Settings.
+
 - Fixes from real use: "activate / turn on / disable game mode", "put the volume at 100%, please", "set video volume at 30%", "stop the music / video", "type on Discord" and "can you send a Discord message?" now work instantly instead of the AI claiming it did them. Farming questions ("best way to get…", "how do I farm…", "where can I get…") go to the AI that can search the web. The click-through on/off lines no longer fill the log.
 
 - Talk-through messages: say "type a message on Discord" (or WhatsApp, Telegram…, also "escribe un mensaje en Discord"). She asks what to write and listens without the wake word, reads it back, and only sends it when you say "yes" ("no" cancels, "change it" lets you say it again). Works while you play: she types in Discord and puts you back in your game.

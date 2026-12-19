@@ -27,6 +27,14 @@ WEB_HINT = re.compile(r"\b(weather|forecast|news|latest|today|tonight|tomorrow|t
                      r"where (?:do i|to|can i) (?:get|find|farm)|how (?:do i|to) (?:get|farm|unlock) )\b"
                      r"|\b[\w-]+\.(?:gg|com|net|org|io|wiki|tv|fandom)\b"
                      r"|\b(?:get|find|give|show) me an? (?:bill|bild|built) for\b", re.I)   # "build", misheard
+# "turn the volume up" answered with "Turning it up!" and no ACTION: the model only *said* it did it
+COMMANDISH = re.compile(r"(?i)^\W*(?:(?:hey|ok|okay|please|can you|could you)\W+)*(?:\w+,\s*)?(?:put|set|turn|switch|stop|pause|"
+                        r"play|open|close|launch|start|send|type|write|activate|enable|disable|mute|unmute|skip|"
+                        r"move|make|change|lower|raise|minimi[sz]e|maximi[sz]e|remind|pon|abre|cierra|para|sube|baja|"
+                        r"activa|desactiva|manda|escribe)\b")
+CLAIMED = re.compile(r"(?i)\b(?:i'?ve|i have|i'?ll|i will|let me|let'?s|i'?m|all set|done|got it|"
+                     r"turning|setting|opening|playing|pausing|stopping|sending|typing|launching|closing|muting|"
+                     r"switching|activating|putting)\b")
 CODE_ASKED = re.compile(r"(?i)\b(code|script|program|python|java|json|html|css|function|command|regex|sql|mod)\b")
 LOCAL_RULES = ("\nYou can't browse the web yourself. If answering a QUESTION needs current or online information (news, "
                "weather, prices, scores, release dates, anything after your training), reply with exactly NEED_WEB and "
@@ -499,7 +507,17 @@ class Brain:
         if context:
             prompt = f"[Right now on the user's PC: {context}]\n{question}"
         route, normal = None, None
-        if getattr(self, "gaming", False) and self.local and self.mode != "claude":
+        self.answered_by = None
+        force = getattr(self, "force", None)            # set by voice: "use Claude" / "use the small model"
+        if force == "claude" and find_claude():
+            return self._ask_claude_now(question, on_status, context, stdin_text, image, fresh)
+        if force == "small" and self.local and self.mode != "claude" and self.small_model():
+            normal, self.local.model = self.local.model, self.small_model()
+            try:
+                return self._ask(system, prompt, question, on_status, context, stdin_text, image, fresh)
+            finally:
+                self.local.model = normal
+        if getattr(self, "gaming", False) and self.local and self.mode != "claude" and force != "normal":
             try:
                 route = self.game_route()
             except Exception:
@@ -516,6 +534,10 @@ class Brain:
         finally:
             if normal is not None:
                 self.local.model = normal
+
+    def small_model(self):
+        sizes = self.local.sizes() if self.local else {}
+        return getattr(self, "game_model", "") or next((m for m in self.GAME_MODELS if m in sizes), "")
 
     def _ask_claude_now(self, *args):
         """One answer from Claude, whatever the mode (a heavy game is running)."""
@@ -554,9 +576,15 @@ class Brain:
                 if not did and not said.strip():
                     log.info("Local reply was only an unknown action (%s); asking Claude instead", reply[:120])
                     reply = None                               # e.g. an invented "file_explorer" action
+            if reply and self.mode == "hybrid" and COMMANDISH.search(question) and CLAIMED.search(reply):
+                import actions as _acts
+                if not _acts.extract(reply)[1]:
+                    log.info("Local reply claimed an action it didn't do (%r); asking Claude instead", reply[:100])
+                    reply = None                               # "Turning the volume up!" with nothing done
             if reply:
                 reply = _drop_unasked(question, reply)
             if reply is not None and NEED_WEB not in reply:
+                self.answered_by = self.local.model
                 self.history += [{"role": "user", "content": local_prompt}, {"role": "assistant", "content": reply}]
                 self.last = time.time()
                 return reply or "Hmm, I couldn't find an answer."
@@ -567,6 +595,7 @@ class Brain:
                     return ("My local AI didn't answer in time 😣 Is the local model app (like Ollama or LM Studio) "
                             "running? A smaller model, or hybrid mode, would answer faster.")
                 return "I couldn't find that online right now. Try asking another way?"
+        self.answered_by = "Claude"
         exe = find_claude()
         if not exe:
             how = ("'irm https://claude.ai/install.ps1 | iex'" if os.name == "nt"

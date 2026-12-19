@@ -780,9 +780,16 @@ class Nova:
                 pystray.MenuItem(f"Ask {self.name}", ev("wake"), default=True),
                 pystray.MenuItem("Show / Hide", ev("toggle_visible")),
                 pystray.MenuItem("Stop thinking", ev("cancel")),
-                pystray.MenuItem("Chat history", ev("history")),
-                pystray.MenuItem("Settings", ev("settings")),
-                pystray.MenuItem("Something went wrong? Save a report", ev("report")),
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem("💬 Chat", pystray.Menu(
+                    pystray.MenuItem("Chat history", ev("history")))),
+                pystray.MenuItem("🌙 Modes", pystray.Menu(
+                    pystray.MenuItem("Game mode on / off", ev("game_toggle")),
+                    pystray.MenuItem("Night mode on / off", ev("night_toggle")))),
+                pystray.MenuItem("⚙️ Settings", pystray.Menu(
+                    pystray.MenuItem("Settings", ev("settings")),
+                    pystray.MenuItem("Something went wrong? Save a report", ev("report")))),
+                pystray.Menu.SEPARATOR,
                 pystray.MenuItem("Restart", ev("restart")),
                 pystray.MenuItem("Quit", ev("quit")))
             self.tray = pystray.Icon(APP_ID, icon, self.name, menu)
@@ -1580,6 +1587,34 @@ class Nova:
                 return f"Okay, I'll react to {game} again!"
             self.save_cfg({"watch_muted": muted + [game]})
             return f"Got it, I won't comment on {game} anymore 🤐"
+        if kind == "brain":
+            use = str(a.get("use") or "auto")
+            for b in {id(x): x for x in (self.brain, getattr(self, "phone_brain", None)) if x}.values():
+                b.force = None if use == "auto" else use
+            if use == "claude":
+                return "Okay, Claude answers everything for now ☁️ Say \"go back to automatic\" to undo."
+            if use == "small":
+                m = self.brain.small_model() if self.brain.local else ""
+                if not m:
+                    for b in {id(x): x for x in (self.brain, getattr(self, "phone_brain", None)) if x}.values():
+                        b.force = None
+                return f"Okay, I'll answer with my small model ({m}) 🎮" if m else "I don't have a small model installed~"
+            if use == "normal":
+                return f"Okay, my usual model ({self.brain.local.model if self.brain.local else 'Claude'}) answers, even in games."
+            return "Back to automatic: I pick the model by myself again~"
+        if kind == "weather":
+            place = str(a.get("place") or self.cfg.get("location") or "").strip()
+            if not place:
+                return "Which city? Tell me once in Settings (location) and I'll remember~"
+            day = a.get("day") or "today"
+
+            def work():
+                import websearch
+                w = websearch.weather_data(place)
+                self.later(websearch.weather_line(w, day, place if a.get("place") else "") if w else
+                           "I couldn't get the weather right now 😣", 10)
+            threading.Thread(target=work, daemon=True, name="weather").start()
+            return "Checking the sky… 🌤️"
         if kind == "move_me":
             return self.move_me(str(a.get("dir") or ""), str(a.get("amount") or ""))
         if kind == "good_night":
@@ -1899,7 +1934,9 @@ class Nova:
                     self.do_actions(text, acts)
                 else:
                     self.set_state("talking", 3 + len(text) / 25)
-                    self.say(text or data)
+                    by = getattr(self.brain, "answered_by", None) if question else None
+                    tag = (f"\n{'☁️' if by == 'Claude' else '🖥️'} {by}" if by and self.cfg.get("show_brain", True) else "")
+                    self.say((text or data) + tag)
                     self.speak(text or data)
                     # a spoken question can be answered back without the wake word; with music or a
                     # game making noise she'd hear that instead, so not then
@@ -1914,6 +1951,11 @@ class Nova:
                 self.toggle_visible()
             elif kind == "settings":
                 self.open_settings()
+            elif kind == "game_toggle":
+                self.game_var.set(not self.game_var.get())
+                self.toggle_game()
+            elif kind == "night_toggle":
+                self.toggle_night()
             elif kind == "comment":
                 self.smart_pending = False
                 if data and not self.busy and not self.bubble:
@@ -2931,6 +2973,23 @@ class Nova:
             self.walk_to, self._walk_last = target, time.time()
             self.mode_until = time.time() + stay + 30
             return random.choice(["On my way~", "Okay, scooting over!", "Coming~"])
+        if d == "here":
+            cx, cy = self.world.cursor()
+            mon = next((wa for full, wa in self.mons if full[0] <= cx < full[2] and full[1] <= cy < full[3]), None)
+            l, r = self.span
+            tx = cx - W / 2
+            if mon and not (l - 40 <= tx <= r - W + 40):      # another monitor she doesn't walk to: pop over
+                self.perch, self.jump, self.walk_to = None, None, None
+                self.x = max(mon[0] - 40, min(mon[2] - W + 40, tx))
+                self.y = mon[3] - H - 200
+                self.mode_until = time.time() + stay
+                self.update_area()
+                return "Poof! Here I am~ ✨"
+            if self.perch:
+                self.perch = None
+            self.walk_to, self._walk_last = max(l - 40, min(r - W + 40, tx)), time.time()
+            self.mode_until = time.time() + stay + 30
+            return random.choice(["Coming~!", "On my way to you!"])
         if d == "up":
             cands = self.world.perch_candidates(self.own_hwnds(), self.area)
             g = self.ground()
