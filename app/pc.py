@@ -180,7 +180,10 @@ def is_fullscreen(hwnd):
     mi.cb = ctypes.sizeof(MI)
     if not user32.GetMonitorInfoW(ctypes.c_void_p(mon), ctypes.byref(mi)):
         return False
-    return (r.left <= mi.rc.left and r.top <= mi.rc.top and r.right >= mi.rc.right and r.bottom >= mi.rc.bottom)
+    covers = r.left <= mi.rc.left and r.top <= mi.rc.top and r.right >= mi.rc.right and r.bottom >= mi.rc.bottom
+    # a maximised browser also covers the monitor (its edges even hang over by a few pixels): that isn't
+    # full screen. True full screen fills the monitor exactly and the window isn't "maximised".
+    return covers and not user32.IsZoomed(ctypes.c_void_p(hwnd))
 
 
 def window_action(op, app, monitor=None, own=()):
