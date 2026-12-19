@@ -37,7 +37,7 @@ def neutral_icon():
 
 
 def pyinstaller(characters):
-    data = [("default_config.json", "."), ("branding.py", "."), ("lang", "lang")]
+    data = [("default_config.json", "."), ("branding.py", "."), ("lang", "lang"), ("phone_web", "phone_web")]
     if os.path.isdir(os.path.join(SRC, VOSK)):                  # offline wake-word model (not in the repository)
         data.append((VOSK, VOSK))
     else:

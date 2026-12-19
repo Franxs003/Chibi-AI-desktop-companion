@@ -372,6 +372,7 @@ class Nova:
         self.menu.add_command(label="Open error log", command=self.open_log)
         self.menu.add_command(label="Something went wrong? Save a report", command=self.save_report)
         self.menu.add_command(label="Check for updates", command=lambda: self.check_updates(True))
+        self.menu.add_command(label="Connect your phone...", command=self.open_phone_link)
         self.menu.add_command(label="Hide", command=self.toggle_visible)
         self.menu.add_command(label="Restart", command=self.restart)
         self.menu.add_command(label="Quit", command=self.quit)
@@ -431,6 +432,7 @@ class Nova:
         self.update_area()
         self.root.after(1500, self.sticky.restore)
         self.start_phone()
+        self.start_phone_link()
         if self.cfg.get("daily_briefing", True) and "--selftest" not in sys.argv:
             self.root.after(12000, self.briefing)
         self.tick()
@@ -1790,6 +1792,8 @@ class Nova:
                 self.study_done(*data)
             elif kind == "phone":
                 self.phone_message(data)
+            elif kind == "phone_web":
+                self.phone_message(*data)
             elif kind == "phone_reply":
                 self.phone_reply(*data)
             elif kind == "watched":
@@ -2556,6 +2560,64 @@ class Nova:
         self.chat_add(self.name, "Let's talk! Type here, or just speak after I answer — I'll keep listening. "
                                  "Say \"bye\" when you're done~")
 
+    # phone page (phone link over Wi-Fi / Tailscale)
+    def start_phone_link(self):
+        if not self.cfg.get("phone_link", False) or "--selftest" in sys.argv:
+            return None
+        if not getattr(self, "phonelink", None):
+            from phonelink import PhoneLink
+            self.phonelink = PhoneLink(self, int(self.cfg.get("phone_port", 8765)))
+        return self.phonelink.start()
+
+    def open_phone_link(self):
+        """Window with the address to open on the phone and a fresh pairing code."""
+        from phonelink import local_addresses
+        if not self.cfg.get("phone_link", False):
+            self.save_cfg({"phone_link": True})
+        if not self.start_phone_link():
+            return self.say("I couldn't start the phone link (is something else using port "
+                            f"{self.cfg.get('phone_port', 8765)}?)", 6)
+        link = self.phonelink
+        code = link.new_code()
+        port = link.port
+        win = tk.Toplevel(self.root)
+        win.title("Connect your phone")
+        win.config(bg="#fffaf5", padx=18, pady=14)
+        win.attributes("-topmost", True)
+        ink, acc = "#3a2a22", "#c15f3c"
+        tk.Label(win, text="📱 Connect your phone", font=("Segoe UI", 14, "bold"), bg="#fffaf5", fg=ink).pack(anchor="w")
+        tk.Label(win, text="1. On your phone (same Wi-Fi as this PC), open Chrome and go to:", bg="#fffaf5",
+                 fg=ink, justify="left").pack(anchor="w", pady=(10, 2))
+        addrs = local_addresses() or ["(this PC's address)"]
+        for ip in addrs[:3]:
+            e = tk.Entry(win, font=("Consolas", 14), fg=acc, bd=0, width=28, justify="center")
+            e.insert(0, f"http://{ip}:{port}")
+            e.config(state="readonly")
+            e.pack(pady=2)
+        tk.Label(win, text="2. Type this code there:", bg="#fffaf5", fg=ink).pack(anchor="w", pady=(10, 2))
+        tk.Label(win, text=" ".join(code), font=("Consolas", 26, "bold"), bg="#fffaf5", fg=acc).pack()
+        tk.Label(win, text="The code works once, for 10 minutes. Tip: in Chrome's menu choose\n"
+                           "\"Add to Home screen\" to open her like an app.\n"
+                           "Away from home? Install Tailscale on both and use this PC's 100.x address.",
+                 bg="#fffaf5", fg="#8a7a70", justify="left").pack(anchor="w", pady=(10, 6))
+        row = tk.Frame(win, bg="#fffaf5")
+        row.pack(fill="x", pady=(4, 0))
+        n = len(link.devices)
+
+        def forget():
+            link.forget_all()
+            self.say("Forgot all connected phones 🔒", 4)
+            win.destroy()
+
+        def turn_off():
+            link.stop()
+            self.save_cfg({"phone_link": False})
+            self.say("Phone link is off 🔒", 4)
+            win.destroy()
+        tk.Button(row, text=f"Forget connected phones ({n})", command=forget).pack(side="left")
+        tk.Button(row, text="Turn phone link off", command=turn_off).pack(side="left", padx=6)
+        tk.Button(row, text="Close", command=win.destroy).pack(side="right")
+
     # phone (Telegram)
     def start_phone(self):
         tok = str(self.cfg.get("telegram_token", "")).strip()
@@ -2570,15 +2632,18 @@ class Nova:
                            lambda t: self.events.put(("phone", t)), lambda c: self.events.put(("phone_paired", c)))
         self.phone.start()
 
-    def phone_message(self, text):
+    def phone_message(self, text, send=None, allowed=None):
+        """A message from your phone: Telegram (send=None) or the phone page (send = its outbox)."""
         from phone import PHONE_OK
+        send = send or self.phone.send
+        allowed = allowed or PHONE_OK
         a = self.actions.quick_parse(text, self.apps, self.routines)
         if a and a["type"] not in ("clipboard", "screen"):
-            return self.phone_reply("", [a])
+            return self.phone_reply("", [a], send, allowed)
         if a:
-            return self.phone.send("I need to be at the PC for that one~")
-        ctx = (self.context_text() + " The user is NOT at the PC: they're texting you from their phone (Telegram). "
-               "Only use these actions: " + ", ".join(sorted(PHONE_OK)) + ".")
+            return send("I need to be at the PC for that one~")
+        ctx = (self.context_text() + " The user is NOT at the PC: they're texting you from their phone. "
+               "Only use these actions: " + ", ".join(sorted(allowed)) + ".")
         if not getattr(self, "phone_brain", None):
             from brain import Brain
             self.phone_brain = Brain(self.name, self.cfg.get("model", ""), self.cfg.get("effort", ""),
@@ -2597,21 +2662,23 @@ class Nova:
             t, acts = self.actions.extract(reply)
             self.actions.tag_youtube(text, acts)
             self.history.add("📱 " + text, t, sources)
-            self.events.put(("phone_reply", (t, acts)))
+            self.events.put(("phone_reply", (t, acts, send, allowed)))
         threading.Thread(target=work, daemon=True, name="phone-ask").start()
 
-    def phone_reply(self, text, acts):
+    def phone_reply(self, text, acts, send=None, allowed=None):
         from phone import PHONE_OK
+        send = send or self.phone.send
+        allowed = allowed or PHONE_OK
         out = [text] if text else []
         for a in acts:
-            if a.get("type") not in PHONE_OK:
+            if a.get("type") not in allowed:
                 out.append(f"(I can only do \"{a.get('type')}\" when you're at the PC~)")
                 continue
             if a.get("type") == "remember":
                 self.memory.add(a.get("fact", ""))
                 r = "Remembered! 💕"
             else:
-                r = self.app_action(a, reply=self.phone.send)
+                r = self.app_action(a, reply=send)
                 if r is None:
                     r = self.actions.execute(a, self.apps, self.schedule_timer)
                 if isinstance(r, tuple):
@@ -2619,7 +2686,7 @@ class Nova:
             if r and (not text or a.get("type") in ("pc_health", "steam", "day_summary", "reminders", "song")):
                 out.append(r)
         msg = "\n".join(o for o in out if o) or "Done! ✔"
-        threading.Thread(target=self.phone.send, args=(msg,), daemon=True).start()
+        threading.Thread(target=send, args=(msg,), daemon=True).start()
 
     def start_jump(self):
         cands = self.world.perch_candidates(self.own_hwnds(), self.area)

@@ -1,0 +1,3 @@
+{"name":"Companion","short_name":"Companion","start_url":"/","display":"standalone",
+ "background_color":"#fffaf5","theme_color":"#fffaf5",
+ "icons":[{"src":"/sprite/idle.png","sizes":"512x512","type":"image/png","purpose":"any"}]}

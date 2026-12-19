@@ -38,6 +38,7 @@ Settings should clearly distinguish:
 | Look at the screen | only when asked | One screenshot (deleted after use) | Claude, or the local model |
 | Watch while playing | off | A screenshot now and then (deleted after use; private apps skipped) | Claude, or the local model |
 | Phone link | off | Messages with the user's own bot | Telegram |
+| Phone page (phone link) | off (`phone_link`) | Chat between your phone and your PC over your own network or Tailscale; nothing goes to third parties beyond what the answer itself needs (Claude, YouTube search) | Your phone |
 | Smart comments | on | A one-line description of what's on screen (app/game/song name) | Claude, or the local model |
 | YouTube search | when asked | The search words only | YouTube |
 | Update check | on (`check_updates`) | A plain request for the latest release, once a day (no data about the user) | GitHub API |

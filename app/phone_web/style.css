@@ -1,0 +1,30 @@
+[hidden] { display:none !important; }
+:root { --bg:#fffaf5; --ink:#3a2a22; --accent:#c15f3c; --soft:#f3e6dc; --me:#c15f3c; }
+* { box-sizing:border-box; }
+html,body { margin:0; height:100%; background:var(--bg); color:var(--ink);
+  font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+body { display:flex; flex-direction:column; }
+header { display:flex; align-items:flex-end; gap:12px; padding:10px 14px 6px; border-bottom:1px solid var(--soft); }
+#chibi { width:96px; height:96px; flex:none; }
+#sprite { width:100%; height:100%; object-fit:contain; animation:bob 2.6s ease-in-out infinite; }
+#sprite.talking { animation:bob .5s ease-in-out infinite; }
+#sprite.thinking { animation:sway 1.2s ease-in-out infinite; }
+@keyframes bob { 50% { transform:translateY(-4px); } }
+@keyframes sway { 25% { transform:rotate(-3deg); } 75% { transform:rotate(3deg); } }
+#who { display:flex; flex-direction:column; padding-bottom:10px; }
+#status { font-size:13px; color:#8a7a70; }
+main { flex:1; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:8px; }
+.m { max-width:85%; padding:9px 12px; border-radius:16px; white-space:pre-wrap; word-wrap:break-word; }
+.her { background:#fff; border:2px solid var(--accent); border-bottom-left-radius:4px; align-self:flex-start; }
+.me { background:var(--me); color:#fff; border-bottom-right-radius:4px; align-self:flex-end; }
+.btns { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.btns a { background:var(--accent); color:#fff; text-decoration:none; padding:8px 14px; border-radius:20px; font-weight:600; }
+footer { display:flex; gap:6px; padding:8px; padding-bottom:max(8px, env(safe-area-inset-bottom)); border-top:1px solid var(--soft); }
+footer input { flex:1; min-width:0; padding:10px 14px; border:2px solid var(--soft); border-radius:22px; font-size:16px; background:#fff; }
+footer button, #pairBtn { border:0; background:var(--accent); color:#fff; border-radius:22px; min-width:44px; height:44px; font-size:18px; }
+#voice.off { background:#cbb8ab; }
+#mic.on { background:#d33; animation:bob .6s infinite; }
+#pair { padding:20px; text-align:center; }
+#pair input { font-size:28px; letter-spacing:8px; width:200px; text-align:center; padding:8px; border:2px solid var(--accent); border-radius:12px; }
+#pairBtn { display:block; margin:14px auto; padding:0 28px; font-size:16px; }
+.err { color:#c33; min-height:1.4em; }
