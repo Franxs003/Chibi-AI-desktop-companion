@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- While a game is in front she's click-through: clicks that land on her go to the game (no accidental pokes, drags or pats, and the game keeps focus). Alt-tab out and she's clickable again. Setting: `click_through_in_games`.
+
 ## 1.1.0
 
 - "Play some videos of X" / "pon unos vídeos de X" (PC and phone) shows the numbered list instead of playing one video.

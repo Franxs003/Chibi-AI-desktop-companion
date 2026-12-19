@@ -2383,6 +2383,20 @@ class Nova:
                else "there's room next to your game")
         self.later(f"🎮 While you play I'll answer with {what} ({why})~", 4)
 
+    def click_through(self, on):
+        """While a game is in front, clicks pass through her to the game (no accidental pokes, drags or
+        pats, and the game keeps focus). Alt-tab out and she's clickable again."""
+        if on == getattr(self, "_click_through", False) or not getattr(self, "hwnd", None):
+            return
+        self._click_through = on
+        try:
+            ex = user32.GetWindowLongW(self.hwnd, -20)
+            ex = (ex | 0x20) if on else (ex & ~0x20)                  # WS_EX_TRANSPARENT
+            user32.SetWindowLongW(self.hwnd, -20, ex)
+            log.info("Click-through %s", "on (game in front)" if on else "off")
+        except Exception:
+            log.exception("Click-through change failed")
+
     def gaming_changed(self, in_game):
         """While a fullscreen game runs, the local model gives the graphics card back right after each answer
         (an 8 GB card can't hold a game and a 5 GB model at once without the FPS dropping)."""
@@ -3129,6 +3143,8 @@ class Nova:
                 self.game_hwnd = None if video else user32.GetForegroundWindow()
             elif getattr(self, "game_hwnd", None) and not still_a_game(self.game_hwnd):
                 self.game_hwnd = None                         # the game was closed or left fullscreen
+            video_front = (self.fg_exe or "").lower() in self.VIDEO_APPS
+            self.click_through(in_game and not video_front and self.cfg.get("click_through_in_games", True))
             gaming = in_game or bool(getattr(self, "game_hwnd", None))
             if gaming != getattr(self, "gaming", False):
                 self.gaming = gaming
