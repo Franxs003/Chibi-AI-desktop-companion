@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Night mode now only switches on and off when you tell her ("good night" / "good morning", "night mode off", or the Modes menu). It no longer switches itself off when you use the PC or play in the daytime, and at bedtime she only suggests it. The old automatic behaviour is still there with `night_auto` / `night_auto_off` in her settings file.
+
 - Her right-click menu is now short and grouped XP-style: Chat, Fun, Productivity, PC, Modes and Settings open sub-menus; Ask, Stop thinking, Hide, Restart and Quit stay on top.
 
 - Move her by voice (handy in games, where she's click-through): "move a bit to the right", "go left", "move all the way to the left", "go to the middle", "go up" (jumps onto the nearest window above), "get down", "stay there", "you can move again"; Spanish too ("muévete un poco a la izquierda", "sube", "bájate", "quédate ahí"). On a window she walks along it. After a move she stays put for 5 minutes (`move_stay_seconds`).

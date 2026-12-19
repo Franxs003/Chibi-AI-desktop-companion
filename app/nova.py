@@ -586,7 +586,7 @@ class Nova:
             if os.name == "nt" and not (n.light.get("on") and n.light.get("off")):
                 nt.nl_learn(n)                            # learns from you flipping Night light yourself
         dt = datetime.datetime.now()
-        if self.night_mode and 6 <= dt.hour < 20 and idle < 60:
+        if self.night_mode and self.cfg.get("night_auto_off", False) and 6 <= dt.hour < 20 and idle < 60:
             self.night_off(greet=True)                    # you're up and using the PC in the daytime
             return
         if not self.cfg.get("night_routine", True):
@@ -601,7 +601,7 @@ class Nova:
             st["nudges"] = 1
             n.save(force=True)
             self.set_state("sleep" if "sleep" in self.sprites.imgs else "idle", 4)
-            if self.cfg.get("night_auto", True):
+            if self.cfg.get("night_auto", False):
                 self.night_on()
                 self.say(f"🌙 It's almost your usual bedtime (around {nt.clock(usual)})~ I switched on night mode. "
                          "Say \"good night\" when you head to bed!", 10)
