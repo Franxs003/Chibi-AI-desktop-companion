@@ -480,6 +480,11 @@ class Nova:
         brain.game_model = (self.cfg.get("game_model") or "").strip()
         brain.vram_free = self.vram_free
         brain.on_route = self.game_route_note
+        brain.on_slow = self.slow_note
+        brain.slow_after = float(self.cfg.get("slow_note_after", 12))
+        brain.local_timeout = float(self.cfg.get("local_timeout", 30))
+        import websearch
+        websearch.YOUTUBE_LANGUAGE = self.cfg.get("youtube_language", "")
         brain.gaming = self.in_game and self.cfg.get("free_gpu_in_games", True)
         brain.on_usage = self.usage.add
         brain.over_limit = self.over_limit
@@ -2130,6 +2135,14 @@ class Nova:
         import pc
         g = pc.gpu()
         return (g[4] - g[3]) if g else None
+
+    def slow_note(self, model, retry=False):
+        """Called from the AI thread when the local model is slow, so she doesn't just go quiet."""
+        if retry:
+            self.later(f"My model didn't answer in time, so I'm trying {model}... one sec! ⏳", 6)
+            return
+        other = "Claude will step in if it takes much longer" if self.brain.mode == "hybrid" else "hang on"
+        self.later(f"Still thinking... my local model is slow right now ({other}) ⏳", 6)
 
     def game_route_note(self, route):
         """Say once per game which brain she's using, so a slower or different answer isn't a surprise."""

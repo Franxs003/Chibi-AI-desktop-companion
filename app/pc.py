@@ -440,6 +440,9 @@ def set_clip_text(text):
         user32.CloseClipboard()
 
 
+OWN_CLIPS = {}      # text she put on the clipboard herself -> when
+
+
 def paste_text(text, hwnd=None):
     """Puts the whole text in at once (clipboard + Ctrl+V), so a game taking the focus back can't split it
     or get half of it. Your clipboard is put back afterwards. False (nothing typed) if `hwnd` isn't in front."""
@@ -449,6 +452,7 @@ def paste_text(text, hwnd=None):
         return True
     want = ctypes.c_void_p(hwnd).value if hwnd else None
     old = get_clip_text()
+    OWN_CLIPS[text] = time.time()                       # so clipboard history doesn't save her own pastes
     if not set_clip_text(text):
         return False
     try:

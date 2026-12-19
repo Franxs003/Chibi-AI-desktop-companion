@@ -107,14 +107,39 @@ MUSIC_TITLE = (r"(?i)official\s+(music\s+)?video|official\s+audio|official\s+vis
                r"\baudio\b|\bmv\b|\(feat\.?|\bft\.|\bremix\b|\bcover\b|\bkaraoke\b")
 
 
+YOUTUBE_LANGUAGE = ""      # set from config "youtube_language" (blank = creators' original titles)
+
+
 def youtube_search(query, newest=False, timeout=10):
     """[{id, title, channel, views, age_days, live, length, music}] from YouTube's public results page ([] if offline/blocked).
     Only the search words are sent (no account, no key). newest=True asks YouTube to sort by upload date."""
-    headers = dict(UA, **{"Accept-Language": "en-US,en;q=0.8",
-                          "Cookie": "SOCS=CAI; CONSENT=YES+"})      # skip the EU cookie-consent page
+    # Ranking, views and dates come from an English page (so they can be read reliably). But with an
+    # English preference YouTube machine-translates titles of creators who upload in other languages,
+    # so the creators' own titles come from a second request without a language preference, sent at
+    # the same time and matched by video id.
     url = youtube_results_url(query) + ("&sp=CAI%253D" if newest else "")
+    cookie = {"Cookie": "SOCS=CAI; CONSENT=YES+"}                   # skip the EU cookie-consent page
+    en = dict(UA, **{"Accept-Language": "en-US,en;q=0.8"}, **cookie)
+    plain = dict(UA, **cookie)
+    plain.pop("Accept-Language", None)
+    if YOUTUBE_LANGUAGE:                                             # optional override from settings
+        plain["Accept-Language"] = YOUTUBE_LANGUAGE
+    originals = {}
+
+    def own_titles():
+        try:
+            pg = urllib.request.urlopen(urllib.request.Request(url, headers=plain),
+                                        timeout=timeout).read().decode("utf-8", "replace")
+            for vid, t in re.findall(r'"videoRenderer":\{"videoId":"([\w-]{11})".{0,800}?'
+                                     r'"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"', pg):
+                originals.setdefault(vid, _yt_json_str(t))
+        except Exception as e:
+            log.info("YouTube original titles unavailable: %r", e)
+    import threading
+    th = threading.Thread(target=own_titles, daemon=True, name="yt-titles")
+    th.start()
     try:
-        page = urllib.request.urlopen(urllib.request.Request(url, headers=headers),
+        page = urllib.request.urlopen(urllib.request.Request(url, headers=en),
                                       timeout=timeout).read().decode("utf-8", "replace")
     except Exception as e:
         log.warning("YouTube search failed: %r", e)
@@ -146,6 +171,10 @@ def youtube_search(query, newest=False, timeout=10):
                     "channel": channel, "length": length, "music": music})
         if len(out) >= 20:
             break
+    th.join(min(timeout, 4))
+    for v in out:                         # show the creator's own title (decisions above used the English one)
+        if originals.get(v["id"]):
+            v["title"] = originals[v["id"]]
     return out
 
 

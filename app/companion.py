@@ -210,6 +210,9 @@ class ClipHistory:
             return                     # not text (an image or files)
         if not text.strip() or len(text) > 20000:
             return
+        import pc
+        if time.time() - pc.OWN_CLIPS.get(text, 0) < 10:
+            return                     # she pasted this herself (e.g. typing on Discord for you)
         if self.items and self.items[-1][1] == text:
             return
         self.items = [i for i in self.items if i[1] != text][-29:] + [(time.time(), text)]

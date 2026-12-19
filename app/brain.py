@@ -239,6 +239,41 @@ class Brain:
             log.warning("Local model failed: %s", e)
             return None
 
+    def _local_patient(self, system, prompt, image, history):
+        """A local answer that can't hang for minutes: a "still thinking" note after `slow_after` seconds,
+        a hard stop after `local_timeout`, then (local-only mode) one try with a smaller model.
+        None means no answer - in hybrid mode Claude then takes over."""
+        import threading
+        slow_after = getattr(self, "slow_after", 12)
+        limit = getattr(self, "local_timeout", 30)
+        note = threading.Timer(slow_after, lambda: self.on_slow and self.on_slow(self.local.model))
+        note.daemon = True
+        note.start()
+        t0 = time.time()
+        try:
+            reply = self._local(system, prompt, image=image, max_tokens=500, history=history, timeout=limit)
+        finally:
+            note.cancel()
+        if reply is not None or time.time() - t0 < limit - 1:
+            return reply                                   # answered, or failed for another reason
+        log.warning("Local model %s gave no answer in %ss", self.local.model, limit)
+        if self.mode == "hybrid":
+            return None                                    # Claude answers instead
+        main = self.local.model
+        sizes = self.local.sizes()
+        small = next((m for m in self.GAME_MODELS if m in sizes and m != main), "")
+        if not small:
+            return None
+        if self.on_slow:
+            self.on_slow(small, retry=True)
+        self.local.model = small
+        try:
+            return self._local(system, prompt, image=image, max_tokens=500, history=history, timeout=limit)
+        finally:
+            self.local.model = main
+
+    on_slow = None
+
     def _claude_json(self, cmd, timeout):
         r = subprocess.run(cmd, cwd=self.workdir, capture_output=True, text=True, encoding="utf-8",
                            input="", timeout=timeout, creationflags=NO_WINDOW)
@@ -470,7 +505,7 @@ class Brain:
             if self.mode == "local" and self.local_web and hinted:
                 reply = self._local_web(sys_local, question, local_prompt)
             elif not (self.mode == "hybrid" and hinted):
-                reply = self._local(sys_local, local_prompt, image=image, max_tokens=500, history=self.history[-8:])
+                reply = self._local_patient(sys_local, local_prompt, image, self.history[-8:])
                 if reply is not None and NEED_WEB in reply and self.mode == "local" and self.local_web:
                     reply = self._local_web(sys_local, question, local_prompt)
             if reply:
@@ -483,7 +518,8 @@ class Brain:
                 if reply and NEED_WEB in reply and len(reply.replace(NEED_WEB, "").strip()) > 25:
                     return reply.replace(NEED_WEB, "").strip()
                 if reply is None:
-                    return "My local AI isn't answering. Is the local model app (like Ollama or LM Studio) running?"
+                    return ("My local AI didn't answer in time 😣 Is the local model app (like Ollama or LM Studio) "
+                            "running? A smaller model, or hybrid mode, would answer faster.")
                 return "I couldn't find that online right now. Try asking another way?"
         exe = find_claude()
         if not exe:
