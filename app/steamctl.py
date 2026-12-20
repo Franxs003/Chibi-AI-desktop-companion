@@ -79,6 +79,34 @@ def search(name, timeout=10):
         return []
 
 
+def installed_game(name):
+    """(app_id, name) of an installed Steam game matching what was said, or None."""
+    want = _norm(name)
+    if len(want) < 3:
+        return None
+    try:
+        have = installed()
+    except Exception:
+        return None
+    best = None
+    for i, n in have.items():
+        nn = _norm(n)
+        if want == nn:
+            return i, n
+        if want in nn and (best is None or len(nn) < len(_norm(best[1]))):
+            best = (i, n)
+    return best
+
+
+def launch(name):
+    """Starts an installed Steam game. Returns its name, or None if it isn't installed."""
+    g = installed_game(name)
+    if not g:
+        return None
+    os.startfile(f"steam://rungameid/{g[0]}")
+    return g[1]
+
+
 def find_game(name):
     """(app_id, name, owned_hint) for the game the user meant, preferring games on their account."""
     have = installed()

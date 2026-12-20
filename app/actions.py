@@ -670,6 +670,15 @@ def quick_parse(text, apps, routines=None):
             return {"type": "open_app", "name": name}
         if re.match(r"^[\w-]+(\.[\w-]+)+(/\S*)?$", name):
             return {"type": "open_url", "url": "https://" + name}
+    m = re.match(r"^(open|launch|start|run|play|boot up|fire up|load up)\s+(up\s+)?(the game\s+)?(.+?)( for me)?( please)?$", t)
+    if m and len(m.group(4)) >= 3:
+        try:
+            import steamctl
+            g = steamctl.installed_game(m.group(4))
+        except Exception:
+            g = None
+        if g:
+            return {"type": "open_app", "name": m.group(4)}
     if re.match(r"^(pause|play|resume)( the)?( music| song| video)?$", t):
         return {"type": "media", "key": "play_pause"}
     if re.match(r"^(next|skip)( the)?( song| track)?$", t):
@@ -787,7 +796,15 @@ def execute(action, apps, schedule_timer):
     kind = action.get("type")
     try:
         if kind == "open_app":
-            return open_app(apps, action.get("name", "")) or \
+            got = open_app(apps, action.get("name", ""))
+            if not got:
+                try:
+                    import steamctl
+                    game = steamctl.launch(action.get("name", ""))
+                    got = f"Launching {game}! Have fun~ 🎮" if game else None
+                except Exception:
+                    got = None
+            return got or \
                 f"I don't know where \"{action.get('name')}\" is. Add it to apps in config.json!"
         if kind == "open_url":
             url = action.get("url", "")
