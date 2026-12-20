@@ -70,7 +70,7 @@ class Music:
     def _read(self):
         for raw in self.proc.stdout:
             line = raw.decode("utf-8-sig").replace('"playing":playing', '"playing":true')
-            line = re.sub(r'"playing":(paused|stopped|)\b', '"playing":false', line)
+            line = re.sub(r'"playing":(?:paused|stopped\b|(?=[,}]))', '"playing":false', line)   # Linux words only
             try:
                 new = json.loads(line)
             except ValueError:
