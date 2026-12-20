@@ -152,6 +152,7 @@ def _hearing_fixes(t):
     """What speech recognition often writes for app names."""
     t = re.sub(r"\b(this|dis) ?cord\b|\bdiscords?\b|\bdiscourse\b|\bdiscard\b|\bdisk ?cord\b", "discord", t)
     t = re.sub(r"\bspot ?ify\b|\bspot if i\b", "spotify", t)
+    t = re.sub(r"\bover ?(?:frame|fame|flame)(?: ?(?:dot )?gg)?\b|\boverframe ?(?:\. ?|dot )?gg\b", "overframe", t)
     t = re.sub(r"\bwhats ?app\b|\bwhat sap\b", "whatsapp", t)
     return t
 
@@ -661,6 +662,20 @@ def quick_parse(text, apps, routines=None):
     if m and m.group(3) not in ("it", "that", "this"):
         return {"type": "close_app", "name": m.group(3)}
 
+    # Warframe builds: straight to Overframe's search for that frame/weapon (no AI needed)
+    m = (re.search(r"\b(?:builds?|bills?|bilds?|loadouts?)\s+(?:for|of|on)\s+(?:the\s+|a\s+|my\s+)?(.+?)"
+                   r"(?:\s+(?:on|from|in|at)\s+overframe)?(?:\s+please)?$", t) if "overframe" in t else None) \
+        or re.match(r"^(?:open|show|find|get|search)\s+(?:me\s+)?(?:up\s+)?overframe\s+(?:for\s+)?(.+?)(?:\s+please)?$", t) \
+        or re.match(r"^overframe\s+(.+)$", t) \
+        or re.match(r"^(?:open|go to|show me)\s+(overframe)(?:\s+please)?$", t) \
+        or re.search(r"\b(?:warframe|frame)\s+builds?\s+(?:for|of)\s+(.+?)(?:\s+please)?$", t)
+    if m:
+        what = re.sub(r"\s+(?:on|from|in|at)\s+overframe\S*$", "", m.group(1))
+        what = re.sub(r"^(?:the|a|my)\s+|\s+(?:build|builds|warframe|prime build)$", "", what).strip()
+        if what == "overframe" or not what:
+            return {"type": "open_url", "url": "https://overframe.gg/"}
+        if what:
+            return {"type": "open_url", "url": "https://overframe.gg/search/?q=" + urllib.parse.quote(what)}
     m = re.match(r"^(open|launch|start|run)\s+(up\s+)?(the\s+)?(.+?)( for me)?( please)?$", t)
     if m:
         name = m.group(4)
