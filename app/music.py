@@ -42,6 +42,7 @@ class Music:
         self.now = {"title": "", "artist": "", "playing": False, "app": ""}
         self.on_change = on_change
         self.proc = None
+        self.kind = {}               # title -> True (music) / False (a normal video), looked up once per title
 
     def start(self):
         if os.name != "nt":                      # Linux: playerctl follows the active media player (MPRIS)
@@ -77,8 +78,49 @@ class Music:
                 continue
             changed = new.get("playing") and new.get("title") and new["title"] != self.now.get("title")
             self.now = new
+            t = new.get("title", "")
+            if t and t not in self.kind:
+                self.kind[t] = None
+                threading.Thread(target=self._classify, args=(t, new.get("artist", ""), new.get("app", "")),
+                                 daemon=True, name="music-kind").start()
             if changed and self.on_change:
                 self.on_change(self.describe())
+
+    def _classify(self, title, artist, app):
+        """Is this a song or a normal video? Asks YouTube's own signs (verified artist, VEVO/Topic, titles)."""
+        kind = None
+        try:
+            if not re.search(r"(?i)chrome|edge|firefox|brave|opera|vivaldi|zen|helium|arc|browser", app or ""):
+                kind = True                                       # a music app (Spotify, ...)
+            elif re.search(r"#\w", title) or re.search(r"(?i)\b(gameplay|guide|build|explained|review|reaction|"
+                                                        r"episode|tutorial|walkthrough|podcast|vlog|tier list)\b", title):
+                kind = False                                      # clearly a normal video
+            elif re.search(r"\s//\s|\bremix\b|\bft\.|\bfeat\.|\(official|\blyrics?\b|\bslowed\b|\bsped up\b|"
+                           r"\bnightcore\b|\bphonk\b|\blo-?fi\b|\bplaylist\b|\bmix\b", title, re.I) \
+                    or re.search(r"vevo|- topic$|records$|music$", artist or "", re.I):
+                kind = True                                       # clearly a song
+            else:
+                import difflib
+                import websearch
+                want = title.lower().strip()
+                for r in websearch.youtube_search(f"{title} {artist}".strip())[:8]:
+                    rt, ch = r["title"].lower().strip(), r["channel"].lower()
+                    if difflib.SequenceMatcher(None, want, rt).ratio() > 0.8 or (
+                            want in rt and artist and (artist.lower() in ch or ch in artist.lower())):
+                        kind = bool(r["music"])
+                        break
+                if kind is None:                                  # not found: judge the title itself
+                    kind = bool(re.search(websearch.MUSIC_TITLE, title))
+        except Exception as e:
+            log.warning("Music check failed for %r: %s", title, e)
+            kind = False
+        self.kind[title] = kind
+        log.info("Now playing %r by %r: %s", title[:80], (artist or "")[:40], "music" if kind else "a video")
+
+    @property
+    def is_music(self):
+        """Playing, and it's a song (not a normal video)."""
+        return self.playing and bool(self.kind.get(self.now.get("title", "")))
 
     @property
     def playing(self):

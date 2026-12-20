@@ -1841,9 +1841,6 @@ class Nova:
             elif kind == "history":
                 self.open_history()
             elif kind == "song":
-                if (data and self.state in ("idle", "walk", "sit") and not self.mode_until
-                        and "music" in self.sprites.imgs):
-                    self.set_state("music", random.uniform(20, 45))  # a new song: start vibing right away
                 if (data and not self.bubble and time.time() - self.reacted.get("_song", 0) > 1800
                         and not self.in_game and random.random() < 0.6):
                     self.reacted["_song"] = time.time()
@@ -2058,11 +2055,11 @@ class Nova:
                     and not self.busy and not self.bubble):
                 self.set_state("sleep")              # night mode: she sleeps, even while you're still up
             return
-        if self.music.playing and "music" in self.sprites.imgs and self.state in ("idle", "walk", "sit", "sleep") \
+        if self.music.is_music and "music" in self.sprites.imgs and self.state in ("idle", "walk", "sit", "sleep") \
                 and not self.mode_until and (idle > self.cfg.get("sleep_after_seconds", 300) or random.random() < 0.03):
             self.set_state("music", random.uniform(20, 45))   # music on: she vibes instead of dozing off
             return
-        if self.state == "music" and self.music.playing:
+        if self.state == "music" and self.music.is_music:
             return                                               # keep vibing while the song plays
         if idle > self.cfg.get("sleep_after_seconds", 300):
             if self.state != "sleep":
@@ -2105,7 +2102,7 @@ class Nova:
                     self.x = max(l - 40, min(r - W + 40, self.x))
         if not self.mode_until and random.random() < 0.02:
             roll = random.random()
-            music = self.music.playing                              # pictures only: costs nothing while gaming
+            music = self.music.is_music                             # pictures only: costs nothing while gaming
             if self.in_game and self.fg_exe not in self.VIDEO_APPS and roll < (0.3 if music else 0.5) \
                     and "gaming" in self.sprites.imgs:
                 self.set_state("gaming", random.uniform(30, 90))      # plays along with you
