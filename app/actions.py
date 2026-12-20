@@ -513,6 +513,50 @@ def _move_me(t):
     return None
 
 
+WIKI_DIR = ""          # set by the app: where the downloaded wikis live
+_WF_NAMES = None
+_WF_FRAMES = set()
+
+
+def warframe_name(what):
+    """Fix a misheard Warframe name ("brisco" -> "Brysko") using the downloaded Warframe Wiki's page names."""
+    global _WF_NAMES
+    if _WF_NAMES is None:
+        _WF_NAMES = {}
+        try:
+            import glob
+            import sqlite3
+            for f in glob.glob(os.path.join(WIKI_DIR or ".", "*WARFRAME*.wiki.sqlite")):
+                db = sqlite3.connect(f"file:{f}?mode=ro", uri=True)
+                for (t,) in db.execute("select title from pages"):
+                    if t.endswith("/Main"):                       # frame pages are "Khora/Main"
+                        t = t[:-5]
+                        _WF_FRAMES.add(t)
+                    if "/" not in t and len(t) <= 40 and not re.search(r"(?i)\b(update|hotfix|patch|animation|skin|"
+                                                                     r"helmet|syandana|sigil|glyph|list|disambig)", t):
+                        _WF_NAMES[t.lower()] = t
+                db.close()
+        except Exception:
+            pass
+    if not _WF_NAMES or not what:
+        return what
+    def sound(x):                                    # spelling-proof: brisco, briscoe, brysko -> brisko
+        x = re.sub(r"ck|c|q", "k", x.lower().replace("ph", "f").replace("y", "i"))
+        return re.sub(r"(.)\1+", r"\1", re.sub(r"e\b", "", x))
+    w = re.sub(r"\s+prime$", "", what.lower().strip())
+    prime = w != what.lower().strip()
+    import difflib
+    best, score = None, 0.0
+    for k, v in _WF_NAMES.items():
+        r = max(difflib.SequenceMatcher(None, w, k).ratio(), difflib.SequenceMatcher(None, sound(w), sound(k)).ratio())
+        r += 0.05 if v in _WF_FRAMES else 0             # a tie goes to the Warframe itself
+        if r > score:
+            best, score = v, r
+    if score < 0.75:
+        return what
+    return best + " Prime" if prime else best
+
+
 def quick_parse(text, apps, routines=None):
     """Instant local commands (no Claude needed). Returns an action dict or None."""
     t = re.sub(r"[^\w\s.:/-]", "", text.lower()).strip()
@@ -671,7 +715,10 @@ def quick_parse(text, apps, routines=None):
         or re.search(r"\b(?:warframe|frame)\s+builds?\s+(?:for|of)\s+(.+?)(?:\s+please)?$", t)
     if m:
         what = re.sub(r"\s+(?:on|from|in|at)\s+overframe\S*$", "", m.group(1))
-        what = re.sub(r"^(?:the|a|my)\s+|\s+(?:build|builds|warframe|prime build)$", "", what).strip()
+        what = re.sub(r"^(?:(?:the|a|my|of|for|on|good|best|nice|some)\s+)+|\s+(?:build|builds|warframe|prime build)$",
+                      "", what).strip()
+        if what != "overframe":
+            what = warframe_name(what)
         if what == "overframe" or not what:
             return {"type": "open_url", "url": "https://overframe.gg/"}
         if what:

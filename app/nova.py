@@ -533,6 +533,8 @@ class Nova:
         if self.cfg.get("library", True):                       # offline Wikipedia & co. (Kiwix .zim files)
             import library
             brain.library = library.Library(self.cfg.get("library_dir") or os.path.join(storage.DATA, "library"))
+            import actions as _actions
+            _actions.WIKI_DIR = self.cfg.get("library_dir") or os.path.join(storage.DATA, "library")
         import websearch
         websearch.YOUTUBE_LANGUAGE = self.cfg.get("youtube_language", "")
         brain.gaming = getattr(self, "gaming", False) and self.cfg.get("free_gpu_in_games", True)
