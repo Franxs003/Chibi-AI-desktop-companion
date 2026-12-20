@@ -2058,6 +2058,12 @@ class Nova:
                     and not self.busy and not self.bubble):
                 self.set_state("sleep")              # night mode: she sleeps, even while you're still up
             return
+        if self.music.playing and "music" in self.sprites.imgs and self.state in ("idle", "walk", "sit", "sleep") \
+                and not self.mode_until and (idle > self.cfg.get("sleep_after_seconds", 300) or random.random() < 0.03):
+            self.set_state("music", random.uniform(20, 45))   # music on: she vibes instead of dozing off
+            return
+        if self.state == "music" and self.music.playing:
+            return                                               # keep vibing while the song plays
         if idle > self.cfg.get("sleep_after_seconds", 300):
             if self.state != "sleep":
                 self.set_state("sleep")
