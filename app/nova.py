@@ -1841,6 +1841,9 @@ class Nova:
             elif kind == "history":
                 self.open_history()
             elif kind == "song":
+                if (data and self.state in ("idle", "walk", "sit") and not self.mode_until
+                        and "music" in self.sprites.imgs):
+                    self.set_state("music", random.uniform(20, 45))  # a new song: start vibing right away
                 if (data and not self.bubble and time.time() - self.reacted.get("_song", 0) > 1800
                         and not self.in_game and random.random() < 0.6):
                     self.reacted["_song"] = time.time()
@@ -2096,13 +2099,14 @@ class Nova:
                     self.x = max(l - 40, min(r - W + 40, self.x))
         if not self.mode_until and random.random() < 0.02:
             roll = random.random()
-            music = self.music.playing and not self.in_game
-            if self.in_game and self.fg_exe not in self.VIDEO_APPS and roll < 0.5 and "gaming" in self.sprites.imgs:
+            music = self.music.playing                              # pictures only: costs nothing while gaming
+            if self.in_game and self.fg_exe not in self.VIDEO_APPS and roll < (0.3 if music else 0.5) \
+                    and "gaming" in self.sprites.imgs:
                 self.set_state("gaming", random.uniform(30, 90))      # plays along with you
-            elif music and roll < 0.12 and "dance" in self.sprites.imgs:
+            elif music and roll < 0.15 and "dance" in self.sprites.imgs and not self.in_game:
                 self.set_state("dance", random.uniform(5, 9))
-            elif music and 0.45 <= roll < 0.6 and "music" in self.sprites.imgs:
-                self.set_state("music", random.uniform(15, 40))
+            elif music and roll < 0.75 and "music" in self.sprites.imgs:
+                self.set_state("music", random.uniform(20, 45))      # vibes most of the time a song plays
             elif self.feeling in ("sleepy", "sad") and roll < 0.35:
                 self.set_state("sit", random.uniform(10, 30))       # not in the mood to run around
             elif (self.feeling == "excited" or roll > 0.97) and roll < 0.2 and "cheer" in self.sprites.imgs:
