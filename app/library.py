@@ -1,4 +1,5 @@
-"""Her offline library: Kiwix .zim files (Wikipedia, Stack Exchange sites, game wikis...) in one folder.
+"""Her offline library: Kiwix .zim files (Wikipedia, Stack Exchange sites, game wikis...) and downloaded
+wikis (*.wiki.sqlite, made by wikifetch.py) in one folder.
 
 When a question asks for a fact, the best few articles are found and short notes from them are handed to the
 local model with the question, so even a small model answers from real text instead of guessing.
@@ -6,6 +7,7 @@ Nothing is learned or changed - the files are only read. No files, or no `libzim
 """
 import glob
 import html
+import sqlite3
 import os
 import re
 import threading
@@ -53,11 +55,21 @@ class Library:
                         self.zims.append((self._name(p), a))
                 except Exception as e:                       # a half-downloaded or broken file
                     log.warning("Library: skipped %s (%s)", os.path.basename(p), e)
-            self.ok = bool(self.zims)
-            if self.ok:
-                log.info("Library: %s", ", ".join(n for n, _ in self.zims))
         except ImportError:
-            log.info("Library: the 'libzim' package isn't installed, so no offline library")
+            log.info("Library: the 'libzim' package isn't installed, so no Kiwix files")
+        for p in glob.glob(os.path.join(folder, "*.wiki.sqlite")):
+            try:
+                db = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+                done = db.execute("select v from meta where k='continue'").fetchone()
+                name = db.execute("select v from meta where k='name'").fetchone()[0]
+                db.close()
+                if done and done[0] == "done":                   # still downloading otherwise
+                    self.zims.append((name, WikiFile(p)))
+            except Exception as e:
+                log.warning("Library: skipped %s (%s)", os.path.basename(p), e)
+        self.ok = bool(self.zims)
+        if self.ok:
+            log.info("Library: %s", ", ".join(n for n, _ in self.zims))
 
     @staticmethod
     def _name(path):
@@ -82,6 +94,8 @@ class Library:
         return self.ok and bool(FACT_Q.search(question)) and not NOT_FACT.search(question)
 
     def _articles(self, name, a, words, n):
+        if isinstance(a, WikiFile):
+            return a.articles(words, n)
         from libzim.search import Query, Searcher
         from libzim.suggestion import SuggestionSearcher
         found = []
@@ -150,7 +164,8 @@ class Library:
         found.sort(key=lambda f: -f[0])
         notes, used = [], 0
         for _, name, title, paras in found[:keep]:
-            hits = [p for p in paras[1:40] if sum(w in p.lower() for w in words) >= max(1, len(words) // 2)]
+            key = [w for w in words if w not in title.lower() and w not in name.lower()] or words   # what's asked about it
+            hits = [p for p in paras[1:60] if sum(w in p.lower() for w in key) >= max(1, len(key) // 2)]
             body = " ".join([paras[0]] + hits[:3])               # the intro plus the most relevant parts
             room = min(budget - used, 1100)
             if room < 200:
@@ -161,6 +176,45 @@ class Library:
         if notes:
             log.info("Library: %s for %r", ", ".join(n.split("]")[0][1:] for n in notes), question[:60])
         return "\n".join(notes)
+
+
+class WikiFile:
+    """A wiki saved by wikifetch.py: SQLite full-text search over plain-text pages."""
+    def __init__(self, path):
+        self.path = path
+
+    def articles(self, words, n):
+        words = [re.sub(r"[^\w]", "", w) for w in words]
+        words = [w for w in words if w]
+        if not words:
+            return []
+        out, seen = [], set()
+        try:
+            db = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
+            queries = [" AND ".join(f'"{w}"' for w in words), " OR ".join(f'"{w}"' for w in words)]
+            for q in queries:
+                for title, body in db.execute("select title, body from pages where pages match ? "
+                                              "order by bm25(pages, 8.0, 1.0) limit ?", (q, n + 2)):
+                    if title in seen:
+                        continue
+                    seen.add(title)
+                    paras = [x.strip() for x in body.split("\n") if len(x.strip()) > 2
+                             and not re.search(r"(?i)\.(png|jpe?g|gif|webp|svg)\b", x)]
+                    joined, cur = [], ""
+                    for x in paras:                               # glue short wiki lines into paragraphs
+                        cur = (cur + " " + x).strip()
+                        if len(cur) > 120:
+                            joined.append(cur)
+                            cur = ""
+                    if cur:
+                        joined.append(cur)
+                    out.append((title, joined))
+                if len(out) >= n:
+                    break
+            db.close()
+        except Exception as e:
+            log.debug("Library search failed in %s: %s", os.path.basename(self.path), e)
+        return out[:n]
 
 
 def prompt_with(notes, prompt):

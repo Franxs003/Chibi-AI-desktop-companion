@@ -27,6 +27,10 @@ WEB_HINT = re.compile(r"\b(weather|forecast|news|latest|today|tonight|tomorrow|t
                      r"where (?:do i|to|can i) (?:get|find|farm)|how (?:do i|to) (?:get|farm|unlock) )\b"
                      r"|\b[\w-]+\.(?:gg|com|net|org|io|wiki|tv|fandom)\b"
                      r"|\b(?:get|find|give|show) me an? (?:bill|bild|built) for\b", re.I)   # "build", misheard
+# things only the internet knows right now - the offline library can't help with these
+CURRENT = re.compile(r"(?i)\b(weather|forecast|news|latest|newest|today|tonight|tomorrow|this week|price|cost|stock|"
+                     r"score|who won|results?|release date|patch|update|meta|tier ?list|reddit|right now|currently|"
+                     r"open now|near me|google|online|tiempo|noticias|precio)\b|\b[\w-]+\.(?:gg|com|net|org|io|tv)\b")
 # "turn the volume up" answered with "Turning it up!" and no ACTION: the model only *said* it did it
 COMMANDISH = re.compile(r"(?i)^\W*(?:(?:hey|ok|okay|please|can you|could you)\W+)*(?:\w+,\s*)?(?:put|set|turn|switch|stop|pause|"
                         r"play|open|close|launch|start|send|type|write|activate|enable|disable|mute|unmute|skip|"
@@ -576,6 +580,12 @@ class Brain:
                 if notes:
                     import library as _lib
                     local_prompt, from_library = _lib.prompt_with(notes, local_prompt), True
+            elif lib and lib.ok and not image and hinted and not CURRENT.search(question):
+                notes = lib.lookup(question)                   # builds, drops, guides: the game wikis first
+                if notes and not notes.startswith("[Wikipedia"):
+                    import library as _lib
+                    local_prompt, from_library, hinted = _lib.prompt_with(notes, local_prompt), True, False
+                    log.info("Game question answered from the library instead of the web")
             if self.mode == "local" and self.local_web and hinted:
                 reply = self._local_web(sys_local, question, local_prompt)
             elif not (self.mode == "hybrid" and hinted):
