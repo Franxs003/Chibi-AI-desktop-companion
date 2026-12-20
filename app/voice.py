@@ -8,7 +8,9 @@
   reply without the wake word (follow-up).
 - While she's thinking, she only listens for "never mind".
 """
+import difflib
 import json
+import re
 import math
 import os
 import queue
@@ -190,6 +192,24 @@ def start_voice(cfg, events, is_paused):
                            f"Spotify, search the web, remind me, translate. Get me a build for Warframe, a loadout. Number one, number two, number three." + (f" {names}." if names else ""))
         return " ".join(s.text.strip() for s in segs if s.no_speech_prob < 0.6).strip()
 
+    names = {w for p in phrases for w in re.findall(r"[a-z]+", p) if w not in ("hey", "hi", "ok", "okay", "yo")}
+
+    def really_said_name(clip):
+        """The quick listener only knows her name or 'unknown', so similar speech from friends or videos
+        gets forced into a match. Whisper hears the words freely: was her name really said?"""
+        if whisper["model"] is None or not names or clip is None:
+            return True
+        try:
+            segs, _ = whisper["model"].transcribe(clip, language=lang, beam_size=1, condition_on_previous_text=False)
+            heard = " ".join(x.text for x in segs).lower()
+        except Exception:
+            return True
+        ok = any(difflib.SequenceMatcher(None, w, n).ratio() >= 0.75 for w in re.findall(r"[a-z]+", heard)
+                 for n in names)
+        if not ok:
+            log.info("Ignored a false wake (heard %r)", heard.strip()[:80])
+        return ok
+
     def vosk_question():
         rec = vosk.KaldiRecognizer(model, RATE)
         t = 0.0
@@ -233,7 +253,7 @@ def start_voice(cfg, events, is_paused):
     def loop():
         wake = WakeDetector(model, phrases, cfg.get("wake_sensitivity", "normal"))
         stop = WakeDetector(model, CANCEL_WORDS, "normal")
-        recent, was_thinking = [], False
+        recent, was_thinking, clip = [], False, []
         with sd.RawInputStream(samplerate=RATE, blocksize=int(RATE * CHUNK_S), dtype="int16", channels=1,
                                callback=cb):
             ctl.ready = True
@@ -244,6 +264,7 @@ def start_voice(cfg, events, is_paused):
                 # keep learning the room's background noise level
                 noise["level"] = 0.97 * noise["level"] + 0.03 * min(rms(a), 3000)
                 recent = (recent + [(a, loud)])[-4:]
+                clip = (clip + [a])[-12:]                       # the last 3 seconds, to double-check a wake
                 if ctl.thinking:
                     if not was_thinking:
                         stop.reset()
@@ -258,7 +279,10 @@ def start_voice(cfg, events, is_paused):
                     continue
                 if wake.feed(data):
                     wake.reset()
-                    recent = []
+                    heard_clip = np.concatenate(clip).astype(np.float32) / 32768.0 if clip else None
+                    if not really_said_name(heard_clip):
+                        continue
+                    recent, clip = [], []
                     question()
                     drain()
                 elif (time.time() < ctl.followup_until and whisper["model"] is not None
