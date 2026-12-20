@@ -54,12 +54,26 @@ def site_info(api):
         return None, 0
 
 
+KEEP_TEMPLATES = re.compile(r"(?i)^(game data/|fixbox|fixbox/fix|ii|--|code|term|file|p\||path)")
+
+
+def _template(m):
+    """Most templates are layout - dropped. Data templates (PCGamingWiki's save paths, fixes...) keep their values."""
+    inner = m.group(0)[2:-2]
+    parts = [x.strip() for x in inner.split("|")]
+    if not KEEP_TEMPLATES.match(parts[0] + "|"):
+        return " "
+    vals = [re.sub(r"^[\w ]+=\s*", "", x) for x in parts[1:]]
+    vals = [v for v in vals if v and len(v) < 400 and not re.fullmatch(r"(?i)true|false|yes|no|unknown|n/a|\d+", v)]
+    return " " + ", ".join(vals) + " " if vals else " "
+
+
 def plain(wikitext):
     """Wiki markup -> readable text (good enough for search and notes)."""
     t = re.sub(r"(?s)<!--.*?-->|<ref[^>]*/>|<ref.*?</ref>|<gallery.*?</gallery>", "", wikitext)
     t = re.sub(r"(?im)^.*\.(png|jpe?g|gif|webp|svg)\b.*$", "", t)
     for _ in range(4):                                         # nested templates/tables, innermost first
-        t = re.sub(r"\{\{[^{}]*\}\}", " ", t)
+        t = re.sub(r"\{\{[^{}]*\}\}", _template, t)
         t = re.sub(r"(?s)\{\|[^{}]*?\|\}", " ", t)
     t = re.sub(r"\[\[(?:File|Image|Category|Media):[^\]]*\]\]", "", t, flags=re.I)
     t = re.sub(r"\[\[(?:[^|\]]*\|)?([^\]]*)\]\]", r"\1", t)
