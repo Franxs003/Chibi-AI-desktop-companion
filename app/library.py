@@ -5,6 +5,7 @@ When a question asks for a fact, the best few articles are found and short notes
 local model with the question, so even a small model answers from real text instead of guessing.
 Nothing is learned or changed - the files are only read. No files, or no `libzim`, means no library.
 """
+import difflib
 import glob
 import html
 import sqlite3
@@ -24,7 +25,9 @@ NOT_FACT = re.compile(r"(?i)\b(?:you|your|yourself|my|today|tonight|tomorrow|now
 STOP = set("""a an the of to in on for and or is are was were be been do does did what whats what's who whos who's
 where when why how which can could would should tell me about please explain define describe give info information
 facts i want know look up search library wiki hey ok so um uh it its it's that this there their they them with from
-by as at into vs versus fubuki""".split())
+by as at into vs versus fubuki best way good better fastest easiest farm farming get getting got find build builds
+use using should right now currently still really most some any game ingame in-game play playing but yes yeah no not
+also just then than if too very okay actually think like""".split())
 MAX_NOTES = 2400            # characters handed to the model: enough to answer, small enough to stay fast
 
 
@@ -156,7 +159,8 @@ class Library:
                     if not paras:
                         continue
                     head = (title + " " + paras[0][:600]).lower()
-                    cover = sum(w in head for w in words)
+                    tw = re.findall(r"\w+", title.lower())
+                    cover = sum(w in head or bool(difflib.get_close_matches(w, tw, 1, 0.75)) for w in words)  # misheard: clump~clamp
                     if cover < max(1, (len(words) + 1) // 2):
                         continue                                   # off-topic hit (most words missing up top)
                     score = cover + 2 * sum(w in title.lower() for w in words) + (3 if named else 0)

@@ -29,7 +29,7 @@ WEB_HINT = re.compile(r"\b(weather|forecast|news|latest|today|tonight|tomorrow|t
                      r"|\b(?:get|find|give|show) me an? (?:bill|bild|built) for\b", re.I)   # "build", misheard
 # things only the internet knows right now - the offline library can't help with these
 CURRENT = re.compile(r"(?i)\b(weather|forecast|news|latest|newest|today|tonight|tomorrow|this week|price|cost|stock|"
-                     r"score|who won|results?|release date|patch|update|meta|tier ?list|reddit|right now|currently|"
+                     r"score|who won|results?|release date|patch|update|meta|tier ?list|reddit|"
                      r"open now|near me|google|online|tiempo|noticias|precio)\b|\b[\w-]+\.(?:gg|com|net|org|io|tv)\b")
 # "turn the volume up" answered with "Turning it up!" and no ACTION: the model only *said* it did it
 COMMANDISH = re.compile(r"(?i)^\W*(?:(?:hey|ok|okay|please|can you|could you)\W+)*(?:\w+,\s*)?(?:put|set|turn|switch|stop|pause|"
