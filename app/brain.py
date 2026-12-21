@@ -14,6 +14,7 @@ import threading
 import time
 
 import llm
+import screenread
 from storage import log
 
 NEED_WEB = "NEED_WEB"
@@ -52,6 +53,8 @@ ON_SCREEN = re.compile(r"(?i)^(?!.*\b(?:open|close|play|remind|remember|search|g
                        r"(?:\w+ )?(?:builds?|mods?|loadouts?|gear|setup|perks?|stats?|inventory|equipment|skill tree)\b")
 FIGHT = re.compile(r"(?i)\b(fight\w*|boss\w*|battl\w*|intense|combat|enem(?:y|ies)|attack\w*|squad|mission|kill\w*|dodg\w*|"
                    r"shoot\w*|headshots?|died|dying|victory)\b")
+# "which riven is better", "which mission should I do": there are choices on the screen
+CHOOSE = re.compile(r"(?i)\b(?:which|what)\b.*\b(?:better|best|pick|choose|should i|worth|stronger|higher)\b|\bcompare\b|\bbetter\b.*\bor\b")
 JUDGE = re.compile(r"(?i)\b(good|bad|better|best|improve|rate|think of|thoughts|change|missing|wrong|worth|ok|okay|optimal|fix)\b")
 NOT_ABOUT_GAME = re.compile(r"(?i)\b(weather|forecast|rain|temperature|news|stock|price|president|movie|song|time is it)\b")
 # things on the PC: here "Done!" without having done it is a lie (unlike "make me laugh")
@@ -108,6 +111,14 @@ SYSTEM = (
 
 ASKED_TO_KEEP = re.compile(r"\b(note|notes|write|jot|remember|forget|recuerda|apunta|nota|my name|me llamo|i am|i'm|"
                            r"i like|i love|i hate|i play|favou?rite|birthday|cumpleaños)\b", re.I)
+
+
+def _written(said, text, but=()):
+    """Is a name from this answer really written on the screen (other than the ones in "but")?"""
+    low, skip = re.sub(r"\W+", " ", text.lower()), {re.sub(r"\W+", " ", b.lower()).strip() for b in but}
+    names = re.findall(r"[A-Z][\w'-]+(?: [A-Z][\w'-]+)*", said)
+    names = [re.sub(r"\W+", " ", n.lower()).strip() for n in names]
+    return any(len(n) > 3 and n in low and n not in skip for n in names)
 
 
 def _drop_unasked(question, reply):
@@ -724,6 +735,19 @@ class Brain:
         about the thing in question, and her own model answers. None if that didn't work out."""
         t0 = time.time()
         simple = bool(READ_ONLY.search(question))        # "what's my armor": one look is enough
+        lib = getattr(self, "library", None)
+        game = getattr(self, "game_title", "") if getattr(self, "gaming", False) else ""
+        # exact text first (half a second, no AI): what's written, what has higher numbers, what's only a counter
+        lines = screenread.read(image, self.workdir)
+        exact = screenread.rows(lines)
+        choosing = bool(CHOOSE.search(question))
+        facts = screenread.compare(screenread.cards(lines)) if choosing else ""
+        row = screenread.asked_rows(question, exact) if simple else ""
+        counters = screenread.progress(lines) if choosing and not facts else []
+        meaning = ""
+        for name, count in counters[:3]:
+            what = lib.explain(name, game) if lib and lib.ok and game else ""
+            meaning += f"- {name} ({count}) is a progress counter, not one of the choices." + (f" Wiki: {what}" if what else "") + "\n"
         first = ("Copy every label with its value from the list or panel on this screen that has the answer, one per line as "
                  f"label: value. Question: {question}" if simple else          # row by row: numbers don't slip a line
                  f"{question}\nAnswer briefly from this screenshot. Look in its menus and lists, not only at the picture. "
@@ -732,7 +756,20 @@ class Brain:
         if judge:
             first = ("List the names of the mods, perks or gear that are EQUIPPED in the slots of this build, one name per line, "
                      "exactly as written. Leave out the collection or inventory list they can be picked from.")
-        got = self._eyes([(first, 200),
+        elif choosing and lines:
+            first = (f"{question}\n" + (f"Careful: {', '.join(n for n, _ in counters)} is a progress counter, not a choice.\n" if counters else "")
+                     + "Which choices does this screen show BY NAME, and what does it say about each? Copy names and numbers exactly. "
+                       "If the choices are only pictures without names, reply exactly: NO NAMES")
+        if facts or row:
+            got = [facts or row, exact, ""]              # nothing left for the picture model to do
+        elif lines:
+            got = self._eyes([(first, 200),
+                              (f'Question: "{question}"\nWhich ONE item, enemy, place or thing on this screen is it about? Reply with its '
+                               "exact name as written on screen and nothing else, or reply none.", 16)][:1 if simple or choosing else 2], image)
+            if got:
+                got = [got[0], exact, (got + [""])[1]]
+        else:
+            got = self._eyes([(first, 200),
                           ("Copy the text on this screen exactly, area by area (left side, middle, right side). One line per "
                            "item, labels with their values. Do not describe the picture.", 350),
                           (f'Question: "{question}"\nWhich ONE item, enemy, place or thing on this screen is it about? Reply with its '
@@ -744,8 +781,11 @@ class Brain:
         if topic.lower() in ("none", "") or len(topic) > 50 or topic.lower() not in (text + said).lower():
             topic = ""
         log.info("Her eyes: %.0f s, topic %r", time.time() - t0, topic)
-        lib = getattr(self, "library", None)
-        game = getattr(self, "game_title", "") if getattr(self, "gaming", False) else ""
+        # a "choice" that is only a counter, or that isn't written anywhere on the screen, is a guess
+        unnamed = bool(lines and choosing and not facts and not judge
+                       and ("NO NAMES" in said.upper() or not _written(said, exact, [n for n, _ in counters])))
+        if unnamed:
+            said = ""
         notes = ""
         mine = MINE.search(question) and not WEB_HINT.search(question)
         if judge:
@@ -763,8 +803,12 @@ class Brain:
         if text and re.match(r"(?i)\W*(?:none|no|nothing|unknown|not visible|n/a)\b", said):
             said = ""                                   # it only looked at the art: the text knows better
         ask = f"[The user is playing {game}.]\n" if game else ""
+        if facts:
+            ask += f"[The two items on the user's screen, compared exactly. This is right, don't change it:]\n{facts[:900]}\n"
+            said = ""
         ask += f"[A quick look at the user's screen:] {said[:700]}\n" if said else ""
-        if text and (judge or not notes) and not (not judge and mine and len(said) > 25):      # more than she needs only confuses her
+        ask += f"[What these words on the screen are:]\n{meaning}" if meaning else ""
+        if text and not facts and not row and (judge or not notes) and not (not judge and mine and len(said) > 25):      # more than she needs only confuses her
             ask += f"[All the text on it, in reading order - trust these names over the quick look:]\n{text[:1100]}\n"
         ask += "\n"
         if notes:
@@ -773,20 +817,38 @@ class Brain:
         if judge:
             ask += ("\n(Say what this build is made for, naming two or three of its equipped pieces and what they do, and one weak "
                     "spot you can see in its numbers. If you can't tell whether it's good, say so. No empty praise.)")
+        if facts:
+            ask += ("\n(Say which one you'd pick and why, using only the comparison above, and what the other one has instead. "
+                    "A plus on recoil or a cost, or a value like x0.58, is a downside. "
+                    "Which is better can depend on the build: say so if it's close.)")
+        elif unnamed:
+            ask += ("\n(The screen does NOT show the names or rewards of the choices, so you can't tell which is best. Say that plainly, "
+                    "ask the user to hover over or open one and ask again, and add one useful thing from the above. Don't pick one.)")
         if fresh or time.time() - self.last > 600:
             self.history = []
         t1 = time.time()
         reply = self._local_patient(system, ask, None, self.history[-4:])
+        if lines and reply:
+            bad = screenread.wrong_numbers(reply, ask, said, text)
+            if bad:                                      # a number nobody read anywhere: once more, or without it
+                log.info("Numbers that aren't on the screen: %s", bad)
+                again = self._local_patient(system, ask + f"\n(Don't use these numbers, they are wrong: {', '.join(bad)}.)", None, [])
+                if again and not screenread.wrong_numbers(again, ask, said, text):
+                    reply = again
+                else:
+                    reply = " ".join(x for x in re.split(r"(?<=[.!?~])\s+", reply) if not screenread.wrong_numbers(x, ask, said, text))
         log.info("Screen answer: looking %.0f s, wording %.0f s", t1 - t0, time.time() - t1)
         if not reply or NEED_WEB in reply:                       # her own words failed: what the eyes said still helps
-            reply = said or text[:300]
+            reply = facts or said or ("I can't read the names of the choices on this screen. Hover over one and ask me again?" if unnamed else text[:300])
         reply = re.sub(r"(?i)\s*\bSOURCES?:\s*(?:\[?\d+\]?|https?://\S+)", "", reply)
         reply = re.sub(r"(?im)^\s*(?:SOURCE|ACTION):.*$", "", reply).strip()       # looking never does anything
         if not reply:
             return None
         self.answered_by = f"{self.local.model} · 👀 {self.eyes_model}" + (" · 📚 library" if notes else "")
-        self.trace.update(notes=notes, screen=f"{said}\n{text}".strip())
-        self.history += [{"role": "user", "content": f"{question}\n[On screen: {said[:500]}\n{text[:700]}]"},
+        if facts or row:
+            self.answered_by = f"{self.local.model} · 👀 exact text"
+        self.trace.update(notes=notes + meaning, screen=f"{facts or said}\n{text}".strip())
+        self.history += [{"role": "user", "content": f"{question}\n[On screen: {(facts or said)[:500]}\n{text[:700]}]"},
                          {"role": "assistant", "content": reply}]
         self.last = time.time()
         return reply

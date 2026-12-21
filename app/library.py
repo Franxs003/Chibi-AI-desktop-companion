@@ -228,6 +228,15 @@ class Library:
                             pass
         return None if any(not getattr(a, "whole", True) for _, a in named) else False
 
+    def explain(self, name, game):
+        """One line on what a word on a game's screen is, even when it has no page ("Headliner": a rank), or ""."""
+        for n, a in self.zims:
+            if isinstance(a, WikiFile) and not self.GENERAL.search(n) and game and self._named(n, game.lower()):
+                got = a.line_about(name)
+                if got:
+                    return got
+        return ""
+
     def lookup(self, question, budget=MAX_NOTES, keep=3, game="", only_game=False):
         """Short notes for a question from the best articles across all libraries, or "" if nothing fits.
         only_game: it's about what is on the screen, so other games' wikis can't be right."""
@@ -421,6 +430,36 @@ class WikiFile:
         except Exception as e:
             log.debug("Title check failed in %s: %s", os.path.basename(self.path), e)
         return [r for r, _ in out][:2]
+
+    def line_about(self, name):
+        """The most telling sentence with this name in it."""
+        words = re.findall(r"\w+", name.lower())
+        if not words or all(w in STOP for w in words):
+            return ""
+        try:
+            db = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
+            try:
+                rows = db.execute("select title, body from pages where pages match ? order by rank limit 25",
+                                  ('"' + " ".join(words) + '"',)).fetchall()
+            finally:
+                db.close()
+        except Exception as e:
+            log.debug("No line about %s: %s", name, e)
+            return ""
+        find, best = re.compile(r"(?i)\b" + r"\W+".join(words) + r"\b"), (0, "")
+        for title, body in rows:
+            for s in re.split(r"\n|(?<=[.!?])\s", body):
+                m = find.search(s)
+                if not m or len(s) > 400 or '"' in s:
+                    continue
+                near = s[max(0, m.start() - 25):m.end() + 30]
+                score = (4 * bool(re.search(r"(?i)\b(rank|tier|level|title)\b[^.]{0,8}$", s[max(0, m.start() - 25):m.start()]))
+                         + 3 * bool(re.match(r"(?i)\W*(?:\([^)]*\)\W*)?(?:is|are) (?:an?|the)\b", s[m.end():]))
+                         + bool(re.search(r"(?i)\b(currency|resource|mission|mode|faction|syndicate|weapon)\b", near))
+                         + (m.group()[:1].isupper()) - ("Quotes" in title) + 0.5 * (len(s) > 40))
+                if score > best[0]:
+                    best = (score, f"{title}: {s.strip(' -*')[:220]}")
+        return best[1] if best[0] >= 3 else ""
 
     def has(self, name):
         """Does this wiki mention the name anywhere (or have a page that sounds like it)?"""
