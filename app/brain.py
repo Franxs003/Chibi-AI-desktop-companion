@@ -516,9 +516,22 @@ class Brain:
         self._now.picture = True
         m = re.search(r"saved at: (.+?\.(?:png|jpg))", prompt)
         if self.mode != "claude" and getattr(self, "eyes_model", ""):
-            r = self._eyes([(system + "\n" + re.sub(r"\(A screenshot.*?Read that image\.\)\n?", "", prompt, flags=re.S), 150)],
-                           image or (m.group(1) if m else None), timeout=timeout)
+            # only the picture: a small model takes what she remembers for what it sees
+            ask = re.sub(r"\(A screenshot.*?Read that image\.\)\n?", "", prompt, flags=re.S)
+            ask = re.sub(r"(?m)^(?:Things you know about|Lines you said recently).*\n", "", ask)
+            ask = re.sub(r"(?m) ?\bPlaying: .*?(?= They've been|$)", "", ask)
+            ask += "\nOnly use a name if you can read it in the picture."
+            pic, t0 = image or (m.group(1) if m else None), time.time()
+            r = self._eyes([(f"You are {self.name}, {self.personality}, watching the user play.\n{ask}", 150)], pic, timeout=timeout)
             if r:
+                names = self._names_said(r[0], ask)
+                if names:                                  # is it really written there? (it has the picture ready, so it's quick)
+                    seen = self._eyes([("Copy the text on this screen exactly, one line per item. Do not describe the picture.", 350)],
+                                      pic, timeout=max(10, timeout - (time.time() - t0)))
+                    wrong = [n for n in names if n.lower() not in (seen or [""])[0].lower()]
+                    if wrong:
+                        log.info("Kept a comment to herself: %s isn't on the screen", ", ".join(wrong))
+                        return None
                 return r[0]
         if self.mode != "claude" and getattr(self, "gaming", False):
             if self.mode == "local":
@@ -642,6 +655,25 @@ class Brain:
             return self.ask(*args)
         finally:
             self.backend = saved
+
+    def _names_said(self, reply, given):
+        """Names in a comment (or its note) that weren't in the question. A sentence's first word only counts if it's
+        a name she remembers: "Brysko looks fierce" and not "Nice shot"."""
+        m = re.search(r"\{.*\}", reply or "", re.S)
+        try:
+            d = json.loads(m.group(0)) if m else {}
+        except ValueError:
+            d = {}
+        given, memory = given.lower(), (self.memory_fn() if self.memory_fn else "") or ""
+        names = []
+        for text in (str(d.get("line", "")), str(d.get("note", ""))):
+            for w in re.finditer(r"\b[A-Z][a-z]{2,}(?:'[a-z]+)?\b", text):
+                word = re.sub(r"'s$", "", w.group())
+                first = not text[:w.start()].strip() or re.search(r"[.!?~:]\W*$", text[:w.start()])
+                known = re.search(r"[a-z,;(] " + re.escape(word) + r"\b", memory)
+                if word.lower() not in given and (known or not first):
+                    names.append(word)
+        return list(dict.fromkeys(names))
 
     def _eyes(self, prompts, image, timeout=120):
         """Ask the small picture model on this PC one or more things about a picture (after the first, answers are
