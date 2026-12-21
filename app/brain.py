@@ -47,6 +47,10 @@ READ_ONLY = re.compile(r"(?i)\b(read|translate|say|says|written|how (?:much|many
 MINE = re.compile(r"(?i)\b(?:am i|do i have|have i|i have|i'?m|my|equipped|installed|on (?:the|this) screen|see)\b")
 GAME_WORDS = re.compile(r"(?i)\b(farm|drops?|spawn|steel path|loot|craft|unlock|boss|build|mod|blueprint)\b")
 BUILDS = re.compile(r"(?i)\b(builds?|loadouts?|best (?:mods?|weapons?|gear|perks?|settings))\b")
+# "is this build good?" while playing: the answer is on the screen, not in her head
+ON_SCREEN = re.compile(r"(?i)^(?!.*\b(?:open|close|play|remind|remember|search|google)\b).*\b(?:this|these|my(?: current)?) "
+                       r"(?:\w+ )?(?:builds?|mods?|loadouts?|gear|setup|perks?|stats?|inventory|equipment|skill tree)\b")
+JUDGE = re.compile(r"(?i)\b(good|bad|better|best|improve|rate|think of|thoughts|change|missing|wrong|worth|ok|okay|optimal|fix)\b")
 NOT_ABOUT_GAME = re.compile(r"(?i)\b(weather|forecast|rain|temperature|news|stock|price|president|movie|song|time is it)\b")
 # things on the PC: here "Done!" without having done it is a lie (unlike "make me laugh")
 DEVICE = re.compile(r"(?i)\b(volume|sound|audio|music|song|track|video|youtube|timer|reminder|alarm|window|app|mute|unmute|"
@@ -661,6 +665,10 @@ class Brain:
             log.warning("Her eyes (%s) failed: %s", name, e)
         return out if out and out[0] else None
 
+    def game_question_on_screen(self, question):
+        """In a game, "is this build good?" needs a look first."""
+        return bool(getattr(self, "gaming", False) and getattr(self, "game_title", "") and ON_SCREEN.search(question))
+
     def _see(self, system, prompt, question, image, fresh):
         """A question about the screen, without Claude: the picture model reads it, the library adds what it knows
         about the thing in question, and her own model answers. None if that didn't work out."""
@@ -670,6 +678,10 @@ class Brain:
                  f"label: value. Question: {question}" if simple else          # row by row: numbers don't slip a line
                  f"{question}\nAnswer briefly from this screenshot. Look in its menus and lists, not only at the picture. "
                  "Copy names and numbers exactly as written.")
+        judge = bool(not simple and ON_SCREEN.search(question) and JUDGE.search(question))
+        if judge:
+            first = ("List the names of the mods, perks or gear that are EQUIPPED in the slots of this build, one name per line, "
+                     "exactly as written. Leave out the collection or inventory list they can be picked from.")
         got = self._eyes([(first, 200),
                           ("Copy the text on this screen exactly, area by area (left side, middle, right side). One line per "
                            "item, labels with their values. Do not describe the picture.", 350),
@@ -686,19 +698,31 @@ class Brain:
         game = getattr(self, "game_title", "") if getattr(self, "gaming", False) else ""
         notes = ""
         mine = MINE.search(question) and not WEB_HINT.search(question)
-        if lib and lib.ok and topic and not mine:
-            notes = lib.lookup(topic, budget=1200, keep=1, game=game)
+        if judge:
+            names = [re.sub(r"^[\W\d]+|\s*[\W\d]+$", "", n) for n in said.splitlines()]
+            names = list(dict.fromkeys(n for n in names if 3 < len(n) < 40))[:12]
+            for n in names if lib and lib.ok and game else []:         # what each piece really does
+                got = lib.lookup(n, budget=260, keep=1, game=game, only_game=True)
+                if n.lower() in got[:200].lower():
+                    notes += re.split(r"\s(?:Stats|Acquisition|Notes):", got[:260].replace("\n", " "))[0].strip() + "\n"
+            said = "Equipped: " + ", ".join(names) if names else ""
+        elif lib and lib.ok and topic and not mine:
+            notes = lib.lookup(topic, budget=1200, keep=1, game=game, only_game=getattr(self, "gaming", False))
         elif lib and lib.ok and not simple and not mine and WEB_HINT.search(question):       # "where do I farm this": not on the screen
-            notes = lib.lookup(question, budget=1200, keep=1, game=game)
+            notes = lib.lookup(question, budget=1200, keep=1, game=game, only_game=getattr(self, "gaming", False))
         if text and re.match(r"(?i)\W*(?:none|no|nothing|unknown|not visible|n/a)\b", said):
             said = ""                                   # it only looked at the art: the text knows better
-        ask = f"[A quick look at the user's screen:] {said[:700]}\n" if said else ""
-        if text and not notes and not (mine and len(said) > 25):      # more than she needs only confuses her
+        ask = f"[The user is playing {game}.]\n" if game else ""
+        ask += f"[A quick look at the user's screen:] {said[:700]}\n" if said else ""
+        if text and (judge or not notes) and not (not judge and mine and len(said) > 25):      # more than she needs only confuses her
             ask += f"[All the text on it, in reading order - trust these names over the quick look:]\n{text[:1100]}\n"
         ask += "\n"
         if notes:
             ask += f"[From your offline library:]\n{notes}\n\n"
         ask += f"{prompt}\n(Answer from the above in 1-4 friendly sentences, with names and numbers exactly as written. Don't guess.)"
+        if judge:
+            ask += ("\n(Say what this build is made for, naming two or three of its equipped pieces and what they do, and one weak "
+                    "spot you can see in its numbers. If you can't tell whether it's good, say so. No empty praise.)")
         if fresh or time.time() - self.last > 600:
             self.history = []
         t1 = time.time()

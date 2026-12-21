@@ -1196,6 +1196,9 @@ class Nova:
             self.busy = False
             self.do_actions("", [quick])
             return
+        elif self.brain.game_question_on_screen(question):
+            self.ask_about_screen(question)
+            return
         else:
             busy_msg = "Hmm, let me check..."
         self.start_job(lambda: self.brain.ask(q, **kwargs), busy_msg, question)
@@ -2587,13 +2590,23 @@ class Nova:
             self._route_said = None
         for b in {id(x): x for x in (self.brain, getattr(self, "phone_brain", None)) if x}.values():
             b.gaming = in_game
-            b.game_title = re.sub(r"[™®©]", "", self.fg_title or "").strip()[:60] if in_game else ""
-            if in_game and (self.fg_exe or "").lower() not in self.VIDEO_APPS:
-                self._played = b.game_title
             if b.local:
                 b.local.free_after = in_game
                 if in_game:
                     threading.Thread(target=b.local.unload, daemon=True, name="free-gpu").start()
+
+    def note_game(self):
+        """Tell her brain which game is open, read from the game's own window. Checked again and again: at the
+        first moment the title can still be empty, or belong to the app you just came from."""
+        hwnd = getattr(self, "game_hwnd", None)
+        title = re.sub(r"[™®©]", "", self.world.title(hwnd) or "").strip()[:60] if hwnd else ""
+        if title:
+            self._played = title
+        for b in (self.brain, getattr(self, "phone_brain", None)):
+            if b and getattr(b, "game_title", "") != title:
+                b.game_title = title
+                if title and b is self.brain:
+                    log.info("Playing: %s", title)
 
     def later(self, text, secs=None):
         """Show text from a background thread."""
@@ -3468,9 +3481,11 @@ class Nova:
             if gaming != getattr(self, "gaming", False):
                 self.gaming = gaming
                 self.gaming_changed(gaming)
+                self.note_game()
             self.in_game = in_game
             if now > self.next_world:
                 self.next_world = now + 2
+                self.note_game()
                 self.watch_world(now)
             self.check_reminders(now)
             self.check_focus(now)

@@ -228,8 +228,9 @@ class Library:
                             pass
         return None if any(not getattr(a, "whole", True) for _, a in named) else False
 
-    def lookup(self, question, budget=MAX_NOTES, keep=3, game=""):
-        """Short notes for a question from the best articles across all libraries, or "" if nothing fits."""
+    def lookup(self, question, budget=MAX_NOTES, keep=3, game="", only_game=False):
+        """Short notes for a question from the best articles across all libraries, or "" if nothing fits.
+        only_game: it's about what is on the screen, so other games' wikis can't be right."""
         if not self.ok:
             return ""
         words = [w for w in re.findall(r"[\w'+-]+", question.lower()) if w not in STOP and len(w) > 1]
@@ -252,6 +253,8 @@ class Library:
                 called = games.get(name, "")
                 if is_game and any_named and not called:
                     continue                                       # asked about another game
+                if only_game and not called and name not in playing and (is_game or playing):
+                    continue                                       # "Atlas Prime" is also a star system elsewhere
                 ask = words
                 if called:                                         # its own pages rarely repeat the game's name
                     own = set(re.findall(r"[\w'+-]+", called))
@@ -273,6 +276,8 @@ class Library:
                     score = cover + 2 * in_title + 3 * exact + (
                         4 if called else 3 if name in playing else -1.5 if is_game and exact < 1 else 1 if name == "Wikipedia" and exact == 1 else 0)
                     found.append((score, name, title, paras))
+        if any(f[1] in playing for f in found):                  # the game they're in knows it: leave other games out
+            found = [f for f in found if f[1] in playing or f[1] not in games]
         found.sort(key=lambda f: -f[0])
         notes, used = [], 0
         top = found[0][0] if found else 0
