@@ -206,6 +206,12 @@ def start_voice(cfg, events, is_paused):
             return True
         ok = any(difflib.SequenceMatcher(None, w, n).ratio() >= 0.75 for w in re.findall(r"[a-z]+", heard)
                  for n in names)
+        if not ok:                       # run together: two words heard as one have the same consonants
+            def bones(x):
+                return re.sub(r"[^b-df-hj-np-tv-xz]", "", x.lower().replace("ng", "n"))
+            ws = re.findall(r"[a-z]+", heard)
+            spoken = {bones(a) for a in ws} | {bones(a + b) for a, b in zip(ws, ws[1:])}
+            ok = any(len(bones(p)) >= 3 and bones(p) in spoken for p in phrases)
         if not ok:
             log.info("Ignored a false wake (heard %r)", heard.strip()[:80])
         return ok
