@@ -617,7 +617,8 @@ class Brain:
         simple = bool(READ_ONLY.search(question))        # "what's my armor": one look is enough
         first = ("Copy every label with its value from the list or panel on this screen that has the answer, one per line as "
                  f"label: value. Question: {question}" if simple else          # row by row: numbers don't slip a line
-                 f"{question}\nAnswer briefly from this screenshot. Copy names and numbers exactly as written.")
+                 f"{question}\nAnswer briefly from this screenshot. Look in its menus and lists, not only at the picture. "
+                 "Copy names and numbers exactly as written.")
         got = self._eyes([(first, 200),
                           ("Copy the text on this screen exactly, area by area (left side, middle, right side). One line per "
                            "item, labels with their values. Do not describe the picture.", 350),
@@ -638,8 +639,10 @@ class Brain:
             notes = lib.lookup(topic, budget=1200, keep=1, game=game)
         elif lib and lib.ok and not simple and not mine and WEB_HINT.search(question):       # "where do I farm this": not on the screen
             notes = lib.lookup(question, budget=1200, keep=1, game=game)
-        ask = f"[A quick look at the user's screen:] {said[:700]}\n"
-        if text and not notes:                          # with library notes, the rest of the screen only confuses her
+        if text and re.match(r"(?i)\W*(?:none|no|nothing|unknown|not visible|n/a)\b", said):
+            said = ""                                   # it only looked at the art: the text knows better
+        ask = f"[A quick look at the user's screen:] {said[:700]}\n" if said else ""
+        if text and not notes and not (mine and len(said) > 25):      # more than she needs only confuses her
             ask += f"[All the text on it, in reading order - trust these names over the quick look:]\n{text[:1100]}\n"
         ask += "\n"
         if notes:
@@ -651,7 +654,7 @@ class Brain:
         reply = self._local_patient(system, ask, None, self.history[-4:])
         log.info("Screen answer: looking %.0f s, wording %.0f s", t1 - t0, time.time() - t1)
         if not reply or NEED_WEB in reply:                       # her own words failed: what the eyes said still helps
-            reply = said
+            reply = said or text[:300]
         reply = re.sub(r"(?i)\s*\bSOURCES?:\s*(?:\[?\d+\]?|https?://\S+)", "", reply)
         reply = re.sub(r"(?im)^\s*(?:SOURCE|ACTION):.*$", "", reply).strip()       # looking never does anything
         if not reply:
