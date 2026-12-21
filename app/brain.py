@@ -382,9 +382,11 @@ class Brain:
             except llm.LocalError as e:
                 log.warning("Big model failed: %s", e)
                 big.failed()
-        self.local.free_after = getattr(self, "gaming", False)      # set by the app while a game runs
+        own = getattr(self._now, "model", None)                    # this thread's own model (a comment while you play)
+        client = llm.Local(self.local.url, own, self.local.key) if own else self.local
+        client.free_after = getattr(self, "gaming", False)          # set by the app while a game runs
         try:
-            r = self.local.chat(system, (history or []) + [{"role": "user", "content": prompt}], image=image,
+            r = client.chat(system, (history or []) + [{"role": "user", "content": prompt}], image=image,
                                 max_tokens=max_tokens, timeout=timeout)
             self.used["local"] += 1
             if self.on_usage:
@@ -620,15 +622,12 @@ class Brain:
         if self.mode == "claude" and self.over_limit and self.over_limit():
             return None
         if self.mode != "claude":
-            small = self.small_model() if getattr(self, "gaming", False) else ""
-            normal = self.local.model if self.local else ""
-            if small and self.local:
-                self.local.model = small                    # a game is open: never the heavy model
-            try:
+            small = self.small_model() if getattr(self, "gaming", False) and self.local else ""
+            self._now.model = small or None                 # a game is open: never the heavy model (and never switch
+            try:                                            # the shared one: a question may be running right now)
                 text = self._local(system, prompt, max_tokens=60, timeout=90)
             finally:
-                if self.local:
-                    self.local.model = normal
+                self._now.model = None
             if text is None and self.mode == "local":
                 return None
         else:

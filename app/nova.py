@@ -1942,13 +1942,13 @@ class Nova:
                 failed = set()                               # one site that's down doesn't hold up the others
                 while [a for a in self.cfg.get("wiki_downloads", []) if a not in failed]:
                     api = next(a for a in self.cfg["wiki_downloads"] if a not in failed)
+                    failed.add(api)                              # once per run, even if the list can't be saved
                     os.makedirs(self.wiki_folder(), exist_ok=True)
                     try:
                         path = wikifetch.fetch(api, self.wiki_folder())
                     except Exception as e:
                         log.warning("Wiki download stopped (%s): %r", api, e)
-                        failed.add(api)                          # what's there is kept; she goes on next time she starts
-                        continue
+                        continue                                 # what's there is kept; she goes on next time she starts
                     self.save_cfg({"wiki_downloads": [a for a in self.cfg["wiki_downloads"] if a != api]})
                     if path:
                         new = library.Library(self.wiki_folder())
