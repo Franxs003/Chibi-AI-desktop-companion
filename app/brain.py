@@ -44,6 +44,7 @@ READ_ONLY = re.compile(r"(?i)\b(read|translate|say|says|written|how (?:much|many
                        r"(?:health|armou?r|shields?|energy|strength|efficiency|range|duration|chance|damage|capacity))\b")
 # "what mods am I using": a wiki page can't know that
 MINE = re.compile(r"(?i)\b(?:am i|do i have|have i|i have|i'?m|my|equipped|installed|on (?:the|this) screen|see)\b")
+GAME_WORDS = re.compile(r"(?i)\b(farm|drops?|spawn|steel path|loot|craft|unlock|boss|build|mod|blueprint)\b")
 BUILDS = re.compile(r"(?i)\b(builds?|loadouts?|best (?:mods?|weapons?|gear|perks?|settings))\b")
 NOT_ABOUT_GAME = re.compile(r"(?i)\b(weather|forecast|rain|temperature|news|stock|price|president|movie|song|time is it)\b")
 CODE_ASKED = re.compile(r"(?i)\b(code|script|program|python|java|json|html|css|function|command|regex|sql|mod)\b")
@@ -180,6 +181,34 @@ class Brain:
         self.local_web = True       # local mode may search the web (DuckDuckGo + wttr.in for weather)
         self.on_usage = None        # called with the token counts of every Claude reply (usage meter)
         self.over_limit = None      # returns True when today's Claude budget is used up
+
+    def _invented(self, question, game):
+        """If the question names something that's in no game wiki and in no web result, an honest answer; else ""."""
+        import library as _lib
+        lib = getattr(self, "library", None)
+        name = _lib.item_name(question)
+        if not name or not lib or not lib.ok or not hasattr(lib, "knows") or NOT_ABOUT_GAME.search(question):
+            return ""
+        about_game = game or any(lib._named(n, question.lower()) for n, _ in lib.zims if not lib.GENERAL.search(n))
+        if not about_game and not GAME_WORDS.search(question):
+            return ""                                          # everyday questions: not the game wikis' business
+        known = lib.knows(name, question, game)
+        if known or (known is None and not self.local_web):
+            return ""
+        if self.local_web:
+            import websearch
+            try:
+                res = websearch.search(question)               # without the game: he may be asking about real life
+            except Exception as e:
+                log.info("Name check: web search failed (%r)", e)
+                res = []
+            if not res and known is None:
+                return ""
+            if _lib.mentions(name, websearch.as_context(res) if res else ""):
+                return ""
+        log.info("Nothing called %r in the library%s", name, " or online" if self.local_web else "")
+        return (f"I couldn't find anything called \"{name}\"" + (", not in my wikis and not online" if self.local_web else " in my wikis")
+                + ". Maybe I misheard the name? Try saying it again or spelling it~")
 
     def _local_web(self, system, question, prompt):
         """Search the web for free, then let the local model answer from the results."""
@@ -699,7 +728,10 @@ class Brain:
                     import library as _lib
                     local_prompt, from_library, hinted = _lib.prompt_with(notes, local_prompt), True, False
                     log.info("Game question answered from the library instead of the web")
-            if self.mode == "local" and self.local_web and hinted:
+            missing = "" if image or stdin_text or self.mode != "local" else self._invented(question, game)
+            if missing:                                        # nobody has heard of it: say so instead of making it up
+                reply, from_library = missing, False
+            elif self.mode == "local" and self.local_web and hinted:
                 reply = self._local_web(sys_local, question, local_prompt)
             elif not (self.mode == "hybrid" and hinted):
                 reply = self._local_patient(sys_local, local_prompt, image, self.history[-8:])

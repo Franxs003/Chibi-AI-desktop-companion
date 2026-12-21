@@ -191,6 +191,22 @@ class Library:
                 return p
         return ""
 
+    def knows(self, name, question, game=""):
+        """True/False: is this a real thing in the game it's about (or in any game wiki)? None when there's no telling."""
+        q = question.lower()
+        wikis = [(n, a) for n, a in self.zims if not self.GENERAL.search(n)]
+        named = [(n, a) for n, a in wikis if self._named(n, q)] or [(n, a) for n, a in wikis if game and self._named(n, game.lower())]
+        if not named and game:
+            return None                                          # a game there's no wiki for
+        for t in dict.fromkeys((name, _TAIL.sub("", name))):
+            for _, a in named or wikis:
+                if not isinstance(a, WikiFile):
+                    if named:
+                        return None
+                elif a.has(t):
+                    return True
+        return False
+
     def lookup(self, question, budget=MAX_NOTES, keep=3, game=""):
         """Short notes for a question from the best articles across all libraries, or "" if nothing fits."""
         if not self.ok:
@@ -255,10 +271,72 @@ class Library:
         return "\n".join(notes)
 
 
+# questions about one named thing: "where does the Pathos Clamp drop in warframe" -> Pathos Clamp
+_ITEM_Q = [re.compile(p, re.I) for p in (
+    r"\bwhere (?:does|do|can|could|would) (?:i|you|we) (?:get|find|farm|buy|unlock|craft) (?P<n>.+)",
+    r"\bwhere (?:does|do|did) (?P<n>.+?) (?:drop|spawn|come from)\b", r"\bwhat (?:does|do) (?P<n>.+?) do\b",
+    r"\b(?:how|where) (?:do i|do you|to|can i) (?:farm|get|craft|unlock|obtain|build) (?P<n>.+)",
+    r"\bis (?P<n>.+?) (?:any )?(?:good|worth|viable|bad)\b", r"\bwhat drops (?P<n>.+)",
+    r"\b(?:what is|what's|whats|who is|who's|whos|tell me about|explain) (?P<n>.+)")]
+_CUT = re.compile(r"(?i)\s+(?:in|on|for|with|at|from|of the game|fast|faster|quickly|quick|solo|easily|early|right now|now|please|"
+                  r"again|and|or|but|if|when|while|without|before|after|as|it|that|weak|worth|good)\b.*$")
+_VAGUE = re.compile(r"(?i)\b(?:yourself|myself|it|this|that|these|those|he|she|they|them|him|her|my|your|you|i|we|me|best|better|more|some|any|"
+                    r"thing|stuff|one|a lot|rid|there|here|to|way|difference|point|meaning|same|next|first|last)\b")
+_TAIL = re.compile(r"(?i)\s+(?:blueprints?|bps?|parts?|sets?|mods?|relics?|weapons?|guns?|warframe|boss|enemy|quest|item|"
+                   r"components?|build)$")
+
+
+def item_name(question):
+    """The one thing a question asks about by name, or "" when it doesn't name one."""
+    q = re.sub(r"[?!.]+\s*$", "", question.strip())
+    for p in _ITEM_Q:
+        m = p.search(q)
+        if m:
+            n = re.sub(r"(?i)^(?:the|a|an)\s+", "", _CUT.sub("", m.group("n")).strip(" ,'\""))
+            words = n.split()
+            return n if 1 <= len(words) <= 5 and len(n) > 3 and not _VAGUE.search(n) else ""
+    return ""
+
+
+def mentions(name, text):
+    """Is this name (or something that sounds like it: Pathos Clump ~ Pathos Clamp) in the text?"""
+    words = re.findall(r"\w+", name.lower())
+    low = re.findall(r"\w+", text.lower())
+    if not words:
+        return True
+    for i in range(len(low) - len(words) + 1):
+        if all(a == b or a.rstrip("s") == b.rstrip("s") or (len(a) > 3 and difflib.SequenceMatcher(None, a, b).ratio() >= 0.75)
+               for a, b in zip(words, low[i:i + len(words)])):
+            return True
+    return "".join(words) in "".join(low)                      # "ice storm" ~ "Icestorm"
+
+
 class WikiFile:
     """A wiki saved by wikifetch.py: SQLite full-text search over plain-text pages."""
     def __init__(self, path):
         self.path = path
+
+    def has(self, name):
+        """Does this wiki mention the name anywhere (or have a page that sounds like it)?"""
+        words = re.findall(r"\w+", name.lower())
+        try:
+            db = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
+            try:
+                tries = [" ".join(words), " ".join(words).rstrip("s"), "".join(words)]
+                for t in dict.fromkeys(tries):
+                    if db.execute("select 1 from pages where pages match ? limit 1", (f'"{t}"',)).fetchone():
+                        return True
+                heads = [w[:3] for w in words if len(w) > 3]    # misheard: compare with titles that start alike
+                for h in heads:
+                    for (title,) in db.execute("select title from pages where pages match ? limit 3000", (f"title : {h}*",)):
+                        if len(title) < len(name) * 2 and mentions(name, title):
+                            return True
+                return False
+            finally:
+                db.close()
+        except Exception as e:
+            log.debug("Library name check failed in %s: %s", os.path.basename(self.path), e)
+            return True                                          # can't tell: don't accuse anyone of inventing things
 
     def articles(self, words, n):
         words = [re.sub(r"[^\w]", "", w) for w in words]
