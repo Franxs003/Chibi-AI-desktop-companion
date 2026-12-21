@@ -49,7 +49,6 @@ python nova.py
 ```
 
 - **Her offline brain (free, optional):** right-click her > Settings > *Set up her offline brain*. It checks your PC, then downloads one model (about 3 GB, through [Ollama](https://ollama.com/download)) that answers questions and can look at your screen. While you play it runs on the processor only, so your game keeps the graphics card. The same window finds wikis for your Steam games, which she reads offline. Needs about 12 GB of RAM; smaller PCs get a smaller model without eyes.
-- **A bigger brain when you're not gaming (optional):** install [Magnitude](https://github.com/magnitudedev/magnitude), load a model there, and paste its id (from `magnitude models list`) in Settings > AI. She uses it for questions and chat, stops it when a game starts, and brings it back afterwards.
 - **Wrong answers:** say "that's wrong" (or "that's wrong, it's ...") and she writes it down on your PC and uses your correction next time.
 - **Claude (optional):** install Claude Code (`irm https://claude.ai/install.ps1 | iex`), then run `claude` once to sign in. The app uses your own subscription; there is no API key and no server of ours.
 - **Local AI (optional):** install [Ollama](https://ollama.com), then pick or download a model in Settings → AI.

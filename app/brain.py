@@ -55,10 +55,6 @@ FIGHT = re.compile(r"(?i)\b(fight\w*|boss\w*|battl\w*|intense|combat|enem(?:y|ie
                    r"shoot\w*|headshots?|died|dying|victory)\b")
 # "which riven is better", "which mission should I do": there are choices on the screen
 CHOOSE = re.compile(r"(?i)\b(?:which|what)\b.*\b(?:better|best|pick|choose|should i|worth|stronger|higher)\b|\bcompare\b|\bbetter\b.*\bor\b")
-ASKING = re.compile(r"(?i)^\W*(?:(?:hey|ok|okay|so|and|but|well)\W+)*(?:what|why|how|which|who|when|where|is|are|am|do|does|did|would|should|tell me|"
-                    r"explain|give me|suggest|recommend)\b")
-KEEP_IT = re.compile(r"(?i)\b(?:remember|forget|jot|note|keep in mind|my name|birthday|favou?rite)\b|^\W*i(?:'m| am| like| love| hate| play)\b.{0,50}$")
-EXPLAIN = re.compile(r"(?i)^\W*(?:please |can you |could you )?(?:explain|why|who|describe|compare|write (?:me )?a|what(?:'s| is) the difference)\b")
 NOT_A_CHOICE = re.compile(r"(?i)\b(?:normal|easy|hard|remaining|cap|daily|weekly|\d+[hm] ?\d*)\b")      # switches, limits and timers
 JUDGE = re.compile(r"(?i)\b(good|bad|better|best|improve|rate|think of|thoughts|change|missing|wrong|worth|ok|okay|optimal|fix)\b")
 NOT_ABOUT_GAME = re.compile(r"(?i)\b(weather|forecast|rain|temperature|news|stock|price|president|movie|song|time is it)\b")
@@ -326,7 +322,7 @@ class Brain:
 
     def use_local(self, backend, url="", model="", key=""):
         self.backend = backend if backend in ("claude", "local", "hybrid") else "claude"
-        self.local = self._usual = llm.Local(url, model, key) if (self.backend != "claude" or url) else None
+        self.local = llm.Local(url, model, key) if (self.backend != "claude" or url) else None
 
     @property
     def mode(self):
@@ -363,25 +359,10 @@ class Brain:
             cmd += ["--effort", effort]
         return cmd
 
-    def _big_now(self):
-        """The bigger model, if it's loaded and no game is running."""
-        big = getattr(self, "big", None)
-        return big if big and self.mode != "claude" and not getattr(self, "gaming", False) and big.ready() else None
-
     def _local(self, system, prompt, image=None, max_tokens=300, history=None, timeout=120):
         """Ask the local model. None if it isn't set up or failed (then Claude may take over)."""
         if not self.local:
             return None
-        big = self._big_now()
-        if big and self.local is not big.local and not getattr(self._now, "small", False):
-            try:                                                    # it's loaded anyway: don't load a second model next to it
-                r = big.local.chat(system, (history or []) + [{"role": "user", "content": prompt}], image=image,
-                                   max_tokens=max_tokens, timeout=min(timeout, 60))
-                self.used["local"] += 1
-                return r
-            except llm.LocalError as e:
-                log.warning("Big model failed: %s", e)
-                big.failed()
         own = getattr(self._now, "model", None)                    # this thread's own model (a comment while you play)
         client = llm.Local(self.local.url, own, self.local.key) if own else self.local
         client.free_after = getattr(self, "gaming", False)          # set by the app while a game runs
@@ -695,39 +676,11 @@ class Brain:
                 if route[0] == "claude":
                     return self._ask_claude_now(question, on_status, context, stdin_text, image, fresh)
                 normal, self.local.model = self.local.model, route[1]
-        big = self._big_now() if self.local and not route and force != "normal" else None
-        self._now.small = bool(force == "normal" or (big and not image and self._small_job(question) and self._usual_there()))
-        if big and not self._now.small:
-            usual, before = self.local, list(self.history)
-            self.local = big.local
-            try:
-                reply = self._ask(system, prompt, question, on_status, context, stdin_text, image, fresh)
-            finally:
-                self.local = usual
-            if reply and self.answered_by and not reply.startswith("My local AI didn't answer"):
-                self.answered_by = self.answered_by.replace(big.model, "big model")
-                if EXPLAIN.search(question):            # "explain RAM" is no reason to run a PC check
-                    reply = re.sub(r"(?im)^\s*ACTION:.*$", "", reply).strip() or reply
-                return reply
-            big.failed()                                 # her usual model answers instead
-            self.history, self.answered_by = before, None
         try:
             return self._ask(system, prompt, question, on_status, context, stdin_text, image, fresh)
         finally:
-            self._now.small = False
             if normal is not None:
                 self.local.model = normal
-
-    def _small_job(self, question):
-        """Commands and things to remember: her own trained model knows those better than a bigger one."""
-        if COMMANDISH.search(question):
-            return True
-        if ASKING.search(question) or question.strip().endswith("?"):       # "what video am I watching?" is a question
-            return False
-        return bool(DEVICE.search(question) or KEEP_IT.search(question))
-
-    def _usual_there(self):
-        return self.local.model in self.local.models()
 
     def small_model(self):
         sizes = self.local.sizes() if self.local else {}
@@ -774,20 +727,7 @@ class Brain:
             pic = Image.open(image).convert("RGB")
             pic.thumbnail((1600, 1600))                # big enough for a game's small numbers, still quick to read
             pic.save(small, quality=90)
-            big = self._big_now()
-            if big:                                    # it can see too, and it's already loaded
-                try:
-                    for text, tokens in prompts:
-                        out.append(big.local.chat("You read screenshots carefully.", [{"role": "user", "content": text}], image=small,
-                                                  max_tokens=tokens, timeout=max(5, min(60, until - time.time()))))
-                    self.used["local"] += 1
-                    return out if out[0] else None
-                except llm.LocalError as e:
-                    log.warning("Big model couldn't look: %s", e)
-                    big.failed()
-                    out = []
-            usual = getattr(self, "_usual", None) or self.local
-            eyes = llm.Local(usual.url, name, usual.key)
+            eyes = llm.Local(self.local.url, name, self.local.key)
             for text, tokens in prompts:
                 out.append(eyes.chat("You read screenshots carefully.", [{"role": "user", "content": text}], image=small,
                                      max_tokens=tokens, timeout=max(5, until - time.time())))
@@ -918,7 +858,7 @@ class Brain:
         reply = re.sub(r"(?im)^\s*(?:SOURCE|ACTION):.*$", "", reply).strip()       # looking never does anything
         if not reply:
             return None
-        self.answered_by = f"{self.local.model} · 👀 {'its own eyes' if self._big_now() and self.local is self.big.local else self.eyes_model}" + (" · 📚 library" if notes else "")
+        self.answered_by = f"{self.local.model} · 👀 {self.eyes_model}" + (" · 📚 library" if notes else "")
         if facts or row:
             self.answered_by = f"{self.local.model} · 👀 exact text"
         self.trace.update(notes=notes + meaning, screen=f"{facts or said}\n{text}".strip())

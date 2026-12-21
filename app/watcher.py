@@ -5,7 +5,6 @@ go in the chat history; private apps and windows are never looked at.
 """
 import collections
 import json
-import os
 import random
 import re
 import time

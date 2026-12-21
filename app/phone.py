@@ -6,7 +6,6 @@ Setup: message @BotFather on Telegram, /newbot, paste the token in Settings > Ph
 import json
 import logging
 import threading
-import time
 import urllib.parse
 import urllib.request
 

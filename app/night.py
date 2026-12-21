@@ -6,7 +6,6 @@ evening before. Bedtimes are stored as minutes after noon (e.g. 23:00 = 660, 02:
 """
 import datetime
 import os
-import statistics
 import time
 
 import storage
