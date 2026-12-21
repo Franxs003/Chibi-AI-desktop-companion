@@ -50,6 +50,8 @@ BUILDS = re.compile(r"(?i)\b(builds?|loadouts?|best (?:mods?|weapons?|gear|perks
 # "is this build good?" while playing: the answer is on the screen, not in her head
 ON_SCREEN = re.compile(r"(?i)^(?!.*\b(?:open|close|play|remind|remember|search|google)\b).*\b(?:this|these|my(?: current)?) "
                        r"(?:\w+ )?(?:builds?|mods?|loadouts?|gear|setup|perks?|stats?|inventory|equipment|skill tree)\b")
+FIGHT = re.compile(r"(?i)\b(fight\w*|boss\w*|battl\w*|intense|combat|enem(?:y|ies)|attack\w*|squad|mission|kill\w*|dodg\w*|"
+                   r"shoot\w*|headshots?|died|dying|victory)\b")
 JUDGE = re.compile(r"(?i)\b(good|bad|better|best|improve|rate|think of|thoughts|change|missing|wrong|worth|ok|okay|optimal|fix)\b")
 NOT_ABOUT_GAME = re.compile(r"(?i)\b(weather|forecast|rain|temperature|news|stock|price|president|movie|song|time is it)\b")
 # things on the PC: here "Done!" without having done it is a lie (unlike "make me laugh")
@@ -520,9 +522,20 @@ class Brain:
             ask = re.sub(r"\(A screenshot.*?Read that image\.\)\n?", "", prompt, flags=re.S)
             ask = re.sub(r"(?m)^(?:Things you know about|Lines you said recently).*\n", "", ask)
             ask = re.sub(r"(?m) ?\bPlaying: .*?(?= They've been|$)", "", ask)
+            ask = re.sub(r"React to what's ACTUALLY on screen \(.*?\) like", "React to what is ACTUALLY on screen like", ask, flags=re.S)
             ask += "\nOnly use a name if you can read it in the picture."
             pic, t0 = image or (m.group(1) if m else None), time.time()
+            kind = self._eyes([("What does this game screenshot show? Answer with ONE of these words: menu, chat, map, "
+                                "walking, fight, cutscene, loading. Say fight only if enemies are being attacked right now.", 6)],
+                              pic, timeout=timeout)
+            if not kind:
+                return None
+            kind = (re.findall(r"menu|chat|map|walking|fight|cutscene|loading", kind[0].lower()) or ["walking"])[0]
+            ask += f"\nThe picture shows: {kind}." + ("" if kind == "fight" else " Nobody is fighting.")
             r = self._eyes([(f"You are {self.name}, {self.personality}, watching the user play.\n{ask}", 150)], pic, timeout=timeout)
+            if r and kind != "fight" and FIGHT.search(r[0]):
+                log.info("Kept a comment to herself: there is no fight on the screen (%s)", kind)
+                return None
             if r:
                 names = self._names_said(r[0], ask)
                 if names:                                  # is it really written there? (it has the picture ready, so it's quick)

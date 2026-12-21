@@ -69,7 +69,8 @@ def fullscreen_app_running(own_hwnds):
         return False
     buf = ctypes.create_unicode_buffer(64)
     user32.GetClassNameW(hwnd, buf, 64)
-    if buf.value in ("Progman", "WorkerW", "Shell_TrayWnd"):
+    if buf.value in ("Progman", "WorkerW", "Shell_TrayWnd", "XamlExplorerHostIslandWindow", "MultitaskingViewFrame",
+                     "ForegroundStaging", "TaskSwitcherWnd"):       # the desktop, and Alt+Tab's own fullscreen window
         return False
     r = wt.RECT()
     user32.GetWindowRect(hwnd, ctypes.byref(r))
@@ -2427,7 +2428,8 @@ class Nova:
         w = self.watcher
         w.looking = True
         w.schedule()
-        hwnd = self.fg_hwnd if self.fg_hwnd and user32.IsWindow(self.fg_hwnd) else None
+        hwnd = (self.in_game and getattr(self, "game_hwnd", None)) or self.fg_hwnd       # the game's own monitor
+        hwnd = hwnd if hwnd and user32.IsWindow(hwnd) else None
         bbox = self.world.monitor_of(hwnd) if hwnd else (self.area[0], self.area[1], self.area[2], self.area[3])
         hide = [(int(self.x), int(self.y), int(self.x) + W, int(self.y) + H)]
         for win in (self.chat_win, self.entry_win, self.approve_win):
