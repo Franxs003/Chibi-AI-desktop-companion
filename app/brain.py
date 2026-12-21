@@ -39,6 +39,11 @@ COMMANDISH = re.compile(r"(?i)^\W*(?:(?:hey|ok|okay|please|can you|could you)\W+
 CLAIMED = re.compile(r"(?i)\b(?:i'?ve|i have|i'?ll|i will|let me|let'?s|i'?m|all set|done|got it|"
                      r"turning|setting|opening|playing|pausing|stopping|sending|typing|launching|closing|muting|"
                      r"switching|activating|putting)\b")
+# "what does it say", "read this": the screen itself is the whole answer
+READ_ONLY = re.compile(r"(?i)\b(read|translate|say|says|written|how (?:much|many)|what(?:'s| is| are) (?:my|the) (?:\w+ ){0,3}"
+                       r"(?:health|armou?r|shields?|energy|strength|efficiency|range|duration|chance|damage|capacity))\b")
+# "what mods am I using": a wiki page can't know that
+MINE = re.compile(r"(?i)\b(?:am i|do i have|have i|i have|i'?m|my|equipped|installed|on (?:the|this) screen|see)\b")
 BUILDS = re.compile(r"(?i)\b(builds?|loadouts?|best (?:mods?|weapons?|gear|perks?|settings))\b")
 NOT_ABOUT_GAME = re.compile(r"(?i)\b(weather|forecast|rain|temperature|news|stock|price|president|movie|song|time is it)\b")
 CODE_ASKED = re.compile(r"(?i)\b(code|script|program|python|java|json|html|css|function|command|regex|sql|mod)\b")
@@ -236,6 +241,8 @@ class Brain:
             return "local", small
         return ("claude", None) if claude_ok else ("local", small or main)
 
+    _now = threading.local()            # what this thread is busy with: a picture or only words
+
     def use_local(self, backend, url="", model="", key=""):
         self.backend = backend if backend in ("claude", "local", "hybrid") else "claude"
         self.local = llm.Local(url, model, key) if (self.backend != "claude" or url) else None
@@ -245,7 +252,8 @@ class Brain:
         """The mode right now: over today's Claude limit, the local model takes over (if there is one)."""
         if self.backend != "local" and self.local and self.over_limit and self.over_limit():
             return "local"
-        if self.backend == "hybrid" and self.local and getattr(self, "_text_only", False):
+        if (self.backend == "hybrid" and self.local and getattr(self, "claude_pictures_only", False)
+                and not getattr(self._now, "picture", False)):
             return "local"                             # "Claude only for pictures": words stay on this PC
         return self.backend
 
@@ -450,6 +458,13 @@ class Brain:
         """Look at a screenshot in the work folder and answer (screen watching). Only reads that folder."""
         system = (f"You are {self.name}, {self.personality}, watching the user play. "
                   + (self.memory_fn() if self.memory_fn else ""))
+        self._now.picture = True
+        m = re.search(r"saved at: (.+?\.(?:png|jpg))", prompt)
+        if self.mode != "claude" and getattr(self, "eyes_model", ""):
+            r = self._eyes([(system + "\n" + re.sub(r"\(A screenshot.*?Read that image\.\)\n?", "", prompt, flags=re.S), 150)],
+                           image or (m.group(1) if m else None), timeout=timeout)
+            if r:
+                return r[0]
         if self.mode != "claude" and getattr(self, "gaming", False):
             if self.mode == "local":
                 return None                 # a picture through the local model would eat the game's FPS
@@ -532,7 +547,7 @@ class Brain:
             prompt = f"[Right now on the user's PC: {context}]\n{question}"
         route, normal = None, None
         self.answered_by = None
-        self._text_only = bool(getattr(self, "claude_pictures_only", False)) and not image
+        self._now.picture = bool(image)
         force = getattr(self, "force", None)            # set by voice: "use Claude" / "use the small model"
         if force == "claude" and find_claude():
             return self._ask_claude_now(question, on_status, context, stdin_text, image, fresh)
@@ -573,7 +588,85 @@ class Brain:
         finally:
             self.backend = saved
 
+    def _eyes(self, prompts, image, timeout=120):
+        """Ask the small picture model on this PC one or more things about a picture (after the first, answers are
+        quick: it has already looked). prompts: [(text, max_tokens)]. None if there isn't one or it failed."""
+        name = getattr(self, "eyes_model", "")
+        if not (name and self.local and image and os.path.exists(image)):
+            return None
+        small = os.path.join(self.workdir, "eyes.jpg")
+        out, until = [], time.time() + timeout
+        try:
+            from PIL import Image
+            pic = Image.open(image).convert("RGB")
+            pic.thumbnail((1600, 1600))                # big enough for a game's small numbers, still quick to read
+            pic.save(small, quality=90)
+            eyes = llm.Local(self.local.url, name, self.local.key)
+            for text, tokens in prompts:
+                out.append(eyes.chat("You read screenshots carefully.", [{"role": "user", "content": text}], image=small,
+                                     max_tokens=tokens, timeout=max(5, until - time.time())))
+            self.used["local"] += 1
+        except (llm.LocalError, OSError) as e:
+            log.warning("Her eyes (%s) failed: %s", name, e)
+        return out if out and out[0] else None
+
+    def _see(self, system, prompt, question, image, fresh):
+        """A question about the screen, without Claude: the picture model reads it, the library adds what it knows
+        about the thing in question, and her own model answers. None if that didn't work out."""
+        t0 = time.time()
+        simple = bool(READ_ONLY.search(question))        # "what's my armor": one look is enough
+        first = ("Copy every label with its value from the list or panel on this screen that has the answer, one per line as "
+                 f"label: value. Question: {question}" if simple else          # row by row: numbers don't slip a line
+                 f"{question}\nAnswer briefly from this screenshot. Copy names and numbers exactly as written.")
+        got = self._eyes([(first, 200),
+                          ("Copy the text on this screen exactly, area by area (left side, middle, right side). One line per "
+                           "item, labels with their values. Do not describe the picture.", 350),
+                          (f'Question: "{question}"\nWhich ONE item, enemy, place or thing on this screen is it about? Reply with its '
+                           "exact name as written on screen and nothing else, or reply none.", 16)][:1 if simple else 3], image)
+        if not got:
+            return None
+        said, text, topic = (got + ["", "", ""])[:3]
+        topic = topic.strip().strip('".').split("\n")[0]
+        if topic.lower() in ("none", "") or len(topic) > 50 or topic.lower() not in (text + said).lower():
+            topic = ""
+        log.info("Her eyes: %.0f s, topic %r", time.time() - t0, topic)
+        lib = getattr(self, "library", None)
+        game = getattr(self, "game_title", "") if getattr(self, "gaming", False) else ""
+        notes = ""
+        mine = MINE.search(question) and not WEB_HINT.search(question)
+        if lib and lib.ok and topic and not mine:
+            notes = lib.lookup(topic, budget=1200, keep=1, game=game)
+        elif lib and lib.ok and not simple and not mine and WEB_HINT.search(question):       # "where do I farm this": not on the screen
+            notes = lib.lookup(question, budget=1200, keep=1, game=game)
+        ask = f"[A quick look at the user's screen:] {said[:700]}\n"
+        if text and not notes:                          # with library notes, the rest of the screen only confuses her
+            ask += f"[All the text on it, in reading order - trust these names over the quick look:]\n{text[:1100]}\n"
+        ask += "\n"
+        if notes:
+            ask += f"[From your offline library:]\n{notes}\n\n"
+        ask += f"{prompt}\n(Answer from the above in 1-4 friendly sentences, with names and numbers exactly as written. Don't guess.)"
+        if fresh or time.time() - self.last > 600:
+            self.history = []
+        t1 = time.time()
+        reply = self._local_patient(system, ask, None, self.history[-4:])
+        log.info("Screen answer: looking %.0f s, wording %.0f s", t1 - t0, time.time() - t1)
+        if not reply or NEED_WEB in reply:                       # her own words failed: what the eyes said still helps
+            reply = said
+        reply = re.sub(r"(?i)\s*\bSOURCES?:\s*(?:\[?\d+\]?|https?://\S+)", "", reply)
+        reply = re.sub(r"(?im)^\s*(?:SOURCE|ACTION):.*$", "", reply).strip()       # looking never does anything
+        if not reply:
+            return None
+        self.answered_by = f"{self.local.model} · 👀 {self.eyes_model}" + (" · 📚 library" if notes else "")
+        self.history += [{"role": "user", "content": f"{question}\n[On screen: {said[:500]}\n{text[:700]}]"},
+                         {"role": "assistant", "content": reply}]
+        self.last = time.time()
+        return reply
+
     def _ask(self, system, prompt, question, on_status, context, stdin_text, image, fresh):
+        if image and self.mode != "claude":
+            reply = self._see(system, prompt, question, image, fresh)
+            if reply:
+                return reply
         if image and self.mode == "local" and self.local and not self.local.can_see():
             return (f"My local model ({self.local.model}) can't see pictures 🙈 Pick one that can (like "
                     "qwen2.5vl or gemma3:4b) in the local AI models window, or use hybrid mode so Claude looks.")

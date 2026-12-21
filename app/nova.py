@@ -523,6 +523,7 @@ class Nova:
         brain.use_local(backend, self.cfg.get("local_url", "") if backend != "claude" or self.usage.limit else "",
                         self.cfg.get("local_model", ""), self.cfg.get("local_key", ""))
         brain.local_web = bool(self.cfg.get("local_web", True))
+        brain.eyes_model = (self.cfg.get("eyes_model") or "").strip() if backend != "claude" else ""
         brain.claude_pictures_only = bool(self.cfg.get("claude_pictures_only", False))
         brain.game_ai = self.cfg.get("game_ai", "auto")
         brain.game_model = (self.cfg.get("game_model") or "").strip()

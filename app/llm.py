@@ -73,8 +73,9 @@ class Local:
             with open(image, "rb") as f:
                 b64 = base64.b64encode(f.read()).decode()
             mime = "image/png" if image.lower().endswith(".png") else "image/jpeg"
-            msgs[-1]["content"] = [{"type": "text", "text": msgs[-1]["content"]},
-                                   {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}}]
+            # the picture first: a second question about the same one is then answered without looking again
+            msgs[-1]["content"] = [{"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
+                                   {"type": "text", "text": msgs[-1]["content"]}]
         body = {"model": self.pick_model(), "messages": msgs, "max_tokens": max_tokens, "temperature": 0.5,
                 "stream": False}
         if self.no_think:
