@@ -55,6 +55,9 @@ FIGHT = re.compile(r"(?i)\b(fight\w*|boss\w*|battl\w*|intense|combat|enem(?:y|ie
                    r"shoot\w*|headshots?|died|dying|victory)\b")
 # "which riven is better", "which mission should I do": there are choices on the screen
 CHOOSE = re.compile(r"(?i)\b(?:which|what)\b.*\b(?:better|best|pick|choose|should i|worth|stronger|higher)\b|\bcompare\b|\bbetter\b.*\bor\b")
+ASKING = re.compile(r"(?i)^\W*(?:(?:hey|ok|okay|so|and|but|well)\W+)*(?:what|why|how|which|who|when|where|is|are|am|do|does|did|would|should|tell me|"
+                    r"explain|give me|suggest|recommend)\b")
+KEEP_IT = re.compile(r"(?i)\b(?:remember|forget|jot|note|keep in mind|my name|birthday|favou?rite)\b|^\W*i(?:'m| am| like| love| hate| play)\b.{0,50}$")
 EXPLAIN = re.compile(r"(?i)^\W*(?:please |can you |could you )?(?:explain|why|who|describe|compare|write (?:me )?a|what(?:'s| is) the difference)\b")
 NOT_A_CHOICE = re.compile(r"(?i)\b(?:normal|easy|hard|remaining|cap|daily|weekly|\d+[hm] ?\d*)\b")      # switches, limits and timers
 JUDGE = re.compile(r"(?i)\b(good|bad|better|best|improve|rate|think of|thoughts|change|missing|wrong|worth|ok|okay|optimal|fix)\b")
@@ -708,7 +711,11 @@ class Brain:
 
     def _small_job(self, question):
         """Commands and things to remember: her own trained model knows those better than a bigger one."""
-        return bool(COMMANDISH.search(question) or DEVICE.search(question) or ASKED_TO_KEEP.search(question))
+        if COMMANDISH.search(question):
+            return True
+        if ASKING.search(question) or question.strip().endswith("?"):       # "what video am I watching?" is a question
+            return False
+        return bool(DEVICE.search(question) or KEEP_IT.search(question))
 
     def _usual_there(self):
         return self.local.model in self.local.models()
