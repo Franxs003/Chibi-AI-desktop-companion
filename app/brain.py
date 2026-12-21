@@ -39,6 +39,8 @@ COMMANDISH = re.compile(r"(?i)^\W*(?:(?:hey|ok|okay|please|can you|could you)\W+
 CLAIMED = re.compile(r"(?i)\b(?:i'?ve|i have|i'?ll|i will|let me|let'?s|i'?m|all set|done|got it|"
                      r"turning|setting|opening|playing|pausing|stopping|sending|typing|launching|closing|muting|"
                      r"switching|activating|putting)\b")
+BUILDS = re.compile(r"(?i)\b(builds?|loadouts?|best (?:mods?|weapons?|gear|perks?|settings))\b")
+NOT_ABOUT_GAME = re.compile(r"(?i)\b(weather|forecast|rain|temperature|news|stock|price|president|movie|song|time is it)\b")
 CODE_ASKED = re.compile(r"(?i)\b(code|script|program|python|java|json|html|css|function|command|regex|sql|mod)\b")
 LOCAL_RULES = ("\nYou can't browse the web yourself. If answering a QUESTION needs current or online information (news, "
                "weather, prices, scores, release dates, anything after your training), reply with exactly NEED_WEB and "
@@ -178,6 +180,9 @@ class Brain:
         """Search the web for free, then let the local model answer from the results."""
         import websearch
         q = re.sub(r"^(hey|ok|okay)\s+\w+[,!]?\s*", "", question, flags=re.I)
+        game = getattr(self, "game_title", "") if getattr(self, "gaming", False) else ""
+        if game and game.lower() not in q.lower() and not NOT_ABOUT_GAME.search(q):
+            q += " " + game                            # "how do I beat this boss" while playing
         found, sources = "", []
         if re.search(r"\b(weather|forecast|rain|temperature|tiempo|llover|clima|wetter|météo|meteo)\b", q, re.I):
             found = websearch.weather(self.location)
@@ -193,6 +198,7 @@ class Brain:
                             "Don't mention that you searched unless asked.",
                             f"Web results:\n{found}\n\nQuestion: {prompt}", max_tokens=500)
         if reply and sources:
+            reply = re.sub(r"(?i)\s*\bSOURCES?:\s*(?:\[?\d+\]?|https?://\S+)", "", reply)     # its own, often mid-sentence
             reply = reply.replace(NEED_WEB, "").strip() + "\n" + "\n".join("SOURCE: " + u for u in sources)
         return reply
 
@@ -216,6 +222,8 @@ class Brain:
             return "claude", None
         if how == "small" and small:
             return "local", small
+        if small and self.local.on_cpu(small):         # runs on the processor: no video memory needed at all
+            return "local", small
         free = self.vram_free() if getattr(self, "vram_free", None) else None
         if free is None:           # can't measure (not an NVIDIA card): play it safe
             return ("local", small) if small else ("claude", None) if claude_ok else ("local", main)
@@ -237,6 +245,8 @@ class Brain:
         """The mode right now: over today's Claude limit, the local model takes over (if there is one)."""
         if self.backend != "local" and self.local and self.over_limit and self.over_limit():
             return "local"
+        if self.backend == "hybrid" and self.local and getattr(self, "_text_only", False):
+            return "local"                             # "Claude only for pictures": words stay on this PC
         return self.backend
 
     def _count(self, data):
@@ -287,7 +297,9 @@ class Brain:
         import threading
         slow_after = getattr(self, "slow_after", 12)
         limit = getattr(self, "local_timeout", 30)
-        if getattr(self, "gaming", False):
+        if self.local.on_cpu(self.local.model):
+            limit = max(limit, 60)               # slower to start reading, but it always gets there
+        elif getattr(self, "gaming", False):
             limit = min(limit, 15)               # the game is holding the graphics card: don't wait long
         note = threading.Timer(slow_after, lambda: self.on_slow and self.on_slow(self.local.model))
         note.daemon = True
@@ -520,6 +532,7 @@ class Brain:
             prompt = f"[Right now on the user's PC: {context}]\n{question}"
         route, normal = None, None
         self.answered_by = None
+        self._text_only = bool(getattr(self, "claude_pictures_only", False)) and not image
         force = getattr(self, "force", None)            # set by voice: "use Claude" / "use the small model"
         if force == "claude" and find_claude():
             return self._ask_claude_now(question, on_status, context, stdin_text, image, fresh)
@@ -575,14 +588,18 @@ class Brain:
             hinted = bool(WEB_HINT.search(question))
             plain_prompt, from_library = local_prompt, False
             lib = getattr(self, "library", None)
-            if lib and not image and not hinted and lib.wants(question):
-                notes = lib.lookup(question)                   # offline Wikipedia etc.: facts to answer from
+            game = getattr(self, "game_title", "") if getattr(self, "gaming", False) else ""
+            if lib and not image and not hinted and lib.wants(question, game):
+                notes = lib.lookup(question, game=game)        # offline Wikipedia etc.: facts to answer from
                 if notes:
                     import library as _lib
                     local_prompt, from_library = _lib.prompt_with(notes, local_prompt), True
             elif lib and lib.ok and not image and hinted and not CURRENT.search(question):
-                notes = lib.lookup(question)                   # builds, drops, guides: the game wikis first
-                if notes and not notes.startswith("[Wikipedia"):
+                notes = lib.lookup(question, game=game)        # builds, drops, guides: the game wikis first
+                if notes and self.mode == "local" and self.local_web and BUILDS.search(question):
+                    import library as _lib                     # wikis describe, players' guides recommend: use both
+                    local_prompt = _lib.prompt_with(notes[:1200], local_prompt)
+                elif notes and not notes.startswith("[Wikipedia"):
                     import library as _lib
                     local_prompt, from_library, hinted = _lib.prompt_with(notes, local_prompt), True, False
                     log.info("Game question answered from the library instead of the web")

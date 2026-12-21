@@ -31,6 +31,7 @@ class Local:
         self.key = key
         self.no_think = True        # ask thinking models (qwen3, deepseek-r1...) to answer straight away
         self.free_after = False     # give the graphics card back after each answer (while gaming)
+        self.cpu_only = {}          # model -> runs on the processor only
         self.vision, self.no_vision = set(), set()     # models known to see / not see pictures
 
     def _req(self, path, body=None, timeout=120):
@@ -123,13 +124,29 @@ class Local:
         d = self._ollama("/api/ps") or {}
         return sum(m.get("size_vram", 0) for m in d.get("models", [])) / 2**30
 
+    def on_cpu(self, model):
+        """Is this model set up to run on the processor only (Ollama's num_gpu 0)? Then it fits next to any game."""
+        if model not in self.cpu_only:
+            root = self.url[:-3]
+            if ":11434" not in root or not model:
+                return False
+            try:
+                req = urllib.request.Request(root + "/api/show", json.dumps({"model": model}).encode(),
+                                             {"Content-Type": "application/json"})
+                p = json.loads(urllib.request.urlopen(req, timeout=4).read()).get("parameters") or ""
+            except (urllib.error.URLError, OSError, ValueError):
+                return False
+            self.cpu_only[model] = any(x.split() == ["num_gpu", "0"] for x in p.splitlines())
+        return self.cpu_only[model]
+
     def unload(self):
         """Ollama: take whatever model is loaded out of video memory now (instead of after 5 idle minutes).
         Does nothing (and logs nothing) when no model is loaded. Other runners are left alone."""
         root = self.url[:-3]
         if ":11434" not in root:
             return
-        loaded = [m.get("name") for m in (self._ollama("/api/ps") or {}).get("models", []) if m.get("name")]
+        loaded = [m.get("name") for m in (self._ollama("/api/ps") or {}).get("models", [])
+                  if m.get("name") and m.get("size_vram", 1)]     # one that runs on the processor can stay: it's in nobody's way
         for name in loaded:
             req = urllib.request.Request(root + "/api/generate", json.dumps({"model": name, "keep_alive": 0}).encode(),
                                          {"Content-Type": "application/json"})

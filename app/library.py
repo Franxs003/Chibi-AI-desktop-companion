@@ -28,6 +28,9 @@ facts i want know look up search library wiki hey ok so um uh it its it's that t
 by as at into vs versus fubuki best way good better fastest easiest farm farming get getting got find build builds
 use using should right now currently still really most some any game ingame in-game play playing but yes yeah no not
 also just then than if too very okay actually think like""".split())
+GET = re.compile(r"(?i)\b(get|obtain|unlock|acquire|find|farm|craft|drop|buy)\b")
+SOURCE_OF = re.compile(r"(?i)\b(acquisition|acquired|obtained|obtainable|blueprints?|drops? from|dropped by|reward(?:ed)?|purchased?|"
+                       r"unlocked|crafted|sold by|earned)\b")
 MAX_NOTES = 2400            # characters handed to the model: enough to answer, small enough to stay fast
 
 
@@ -93,10 +96,14 @@ class Library:
         b = re.sub(r"^wiki\.|\.wiki(?:\.gg)?$|wiki$|\.com$", "", b).replace("_", " ").replace(".", " ").strip()
         return b.title() + " Wiki"
 
-    def wants(self, question):
-        return self.ok and bool(FACT_Q.search(question)) and not NOT_FACT.search(question)
+    def wants(self, question, game=""):
+        if not self.ok or not FACT_Q.search(question):
+            return False
+        if game and re.search(r"(?i)\bmy\b|\bnow\b", question) and not re.search(r"(?i)\byour?\b|\btoday\b|\bweather\b", question):
+            return True                                # playing: "what counters my frame" is about the game
+        return not NOT_FACT.search(question)
 
-    def _articles(self, name, a, words, n):
+    def _articles(self, name, a, words, n, raw=()):
         if isinstance(a, WikiFile):
             return a.articles(words, n)
         from libzim.search import Query, Searcher
@@ -109,6 +116,32 @@ class Library:
                     break
             except Exception:
                 pass
+        for size in (4, 3, 2) if not found and raw else ():     # an article named like part of it: Tower_of_Babel
+            small = ("of", "the", "and", "in", "a", "to", "for", "on")
+            for i in range(len(raw) - size + 1):
+                part = raw[i:i + size]
+                if part[0] in STOP or part[-1] in STOP:
+                    continue
+                for guess in ("_".join(w if w in small else w.capitalize() for w in part), "_".join(part).capitalize()):
+                    try:
+                        if guess not in found and a.has_entry_by_path(guess):
+                            found.append(guess)
+                    except Exception:
+                        pass
+            if found:
+                break
+        for size in (3, 2, 1) if not found else ():
+            for i in range(len(words) - size + 1 if size > 1 or len(words) <= 2 else 0):
+                part = words[i:i + size]
+                for guess in ("_".join(w.capitalize() for w in part), "_".join(part).capitalize()):
+                    try:
+                        if guess not in found and a.has_entry_by_path(guess):
+                            found.append(guess)
+                    except Exception:
+                        pass
+            if found:
+                break
+        found = found[:n]
         try:                                                     # titles first: "neutron star" -> Neutron star
             for path in SuggestionSearcher(a).suggest(" ".join(words)).getResults(0, 1):
                 found.append(path)
@@ -140,7 +173,25 @@ class Library:
                "Wikivoyage": re.compile(r"(?i)\b(travel|trip|visit|vacation|holiday|tourist|sightseeing)"),
                "Cooking Q&A": re.compile(r"(?i)\b(cook|bake|recipe|food|eat|kitchen|oven|fry|boil)")}
 
-    def lookup(self, question, budget=MAX_NOTES, keep=3):
+    # what people call a game when its wiki is named differently
+    ALIASES = {"UESPWiki": ("skyrim", "oblivion", "morrowind", "elder scrolls"), "bg3.wiki": ("baldur's gate 3", "baldurs gate 3", "bg3", "baldur's gate"),
+               "GTA Wiki": ("grand theft auto",), "Age of Empires Series Wiki": ("age of empires",),
+               "Ghost Franchise Wiki": ("ghost of tsushima", "ghost of yotei"), "Megami Tensei Wiki": ("persona",),
+               "Bulbapedia": ("pokemon",), "Pokémon Wiki": ("pokemon",), "Halo Alpha": ("halo",), "Escape from Tarkov Wiki": ("tarkov",),
+               "Old School RuneScape Wiki": ("osrs",), "Warcraft Wiki": ("wow",), "Dead by Daylight Wiki": ("dbd",),
+               "Truck Simulator Wiki": ("ets2",), "Warhammer 40K: Space Marine 2 Wiki": ("space marine", "space marines"),
+               "Dark Souls Wiki": ("dark souls",), "Rainbow Six Wiki": ("siege",), "Path of Exile Wiki": ("poe",)}
+    GENERAL = re.compile(r"Q&A$|^(Wikipedia|Wiktionary|Wikivoyage|Super User|Arqade|StrategyWiki|PCGamingWiki|Wikibooks Wiki|Wikiversity Wiki)$")
+
+    def _named(self, name, q):
+        """The words of the question that name this library's game ("elden ring"), or ""."""
+        base = re.sub(r"(?i)\b(wiki|official|series|franchise)\b", "", name).strip(" .").lower()
+        for p in (base, *base.split(": "), *self.ALIASES.get(name, ())):
+            if len(p) > 2 and re.search(r"(?<!\w)" + re.escape(p) + r"(?!\w)", q):
+                return p
+        return ""
+
+    def lookup(self, question, budget=MAX_NOTES, keep=3, game=""):
         """Short notes for a question from the best articles across all libraries, or "" if nothing fits."""
         if not self.ok:
             return ""
@@ -148,28 +199,50 @@ class Library:
         if not words:
             return ""
         q = question.lower()
+        raw = re.findall(r"[\w'+-]+", q)
         found = []                                               # (score, library, title, paras)
         with self.lock:                                          # libzim archives aren't shared across threads
+            games = {name: self._named(name, q) for name, _ in self.zims if not self.GENERAL.search(name)}
+            any_named = any(games.values())
+            playing = {name for name in games if game and self._named(name, game.lower())} if not any_named else set()
+            game_words = {w for c in games.values() for w in re.findall(r"[\w'+-]+", c)}
+            taken = set()
             for name, a in self.zims:
                 gate = self.ONLY_IF.get(name)
                 if gate and not gate.search(question):
                     continue
-                named = any(w in q for w in name.lower().replace("q&a", "").split() if len(w) > 3)
-                for title, paras in self._articles(name, a, words, 1 if not named and name != "Wikipedia" else 2):
-                    if not paras:
+                is_game = name in games
+                called = games.get(name, "")
+                if is_game and any_named and not called:
+                    continue                                       # asked about another game
+                ask = words
+                if called:                                         # its own pages rarely repeat the game's name
+                    own = set(re.findall(r"[\w'+-]+", called))
+                    ask = [w for w in words if w not in own] or words
+                for title, paras in self._articles(name, a, ask, 2 if called or name == "Wikipedia" else 1, raw):
+                    if not paras or (name, title) in taken:
                         continue
+                    taken.add((name, title))
                     head = (title + " " + paras[0][:600]).lower()
-                    tw = re.findall(r"\w+", title.lower())
-                    cover = sum(w in head or bool(difflib.get_close_matches(w, tw, 1, 0.75)) for w in words)  # misheard: clump~clamp
-                    if cover < max(1, (len(words) + 1) // 2):
+                    tw = [w for w in re.findall(r"[\w'+-]+", title.lower()) if w not in STOP and w != "main"]
+                    close = lambda w: w in tw or bool(difflib.get_close_matches(w, tw, 1, 0.8))   # noqa: E731  misheard: clump~clamp
+                    in_title = sum(close(w) for w in ask)
+                    cover = sum(w in head or close(w) for w in ask)
+                    if not called and any_named and tw and set(tw) <= game_words:
+                        continue                                   # the game's own article says nothing about the question
+                    if cover < max(1, (len(ask) + 1) // 2) and not (called and in_title):
                         continue                                   # off-topic hit (most words missing up top)
-                    score = cover + 2 * sum(w in title.lower() for w in words) + (3 if named else 0)
+                    exact = min(1.0, in_title / max(1, len(tw)))   # "Ender Dragon" beats "Elder (Dragon Village)"
+                    score = cover + 2 * in_title + 3 * exact + (
+                        4 if called else 3 if name in playing else -1.5 if is_game and exact < 1 else 1 if name == "Wikipedia" and exact == 1 else 0)
                     found.append((score, name, title, paras))
         found.sort(key=lambda f: -f[0])
         notes, used = [], 0
         for _, name, title, paras in found[:keep]:
             key = [w for w in words if w not in title.lower() and w not in name.lower()] or words   # what's asked about it
             hits = [p for p in paras[1:60] if sum(w in p.lower() for w in key) >= max(1, len(key) // 2)]
+            if GET.search(question):                             # "how do I get it": the part that says where it comes from
+                hits = [p for p in paras[1:80] if SOURCE_OF.search(p)][:2] + [h for h in hits if not SOURCE_OF.search(h)]
             body = " ".join([paras[0]] + hits[:3])               # the intro plus the most relevant parts
             room = min(budget - used, 1100)
             if room < 200:
@@ -197,11 +270,20 @@ class WikiFile:
             db = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
             queries = [" AND ".join(f'"{w}"' for w in words), " OR ".join(f'"{w}"' for w in words)]
             for q in queries:
-                for title, body in db.execute("select title, body from pages where pages match ? "
-                                              "order by bm25(pages, 8.0, 1.0) limit ?", (q, n + 2)):
+                rows = db.execute("select rowid, title from pages where pages match ? "
+                                  "order by bm25(pages, 8.0, 1.0) limit 20", (q,)).fetchall()
+                rows += db.execute("select rowid, title from pages where pages match ? order by length(title) limit 10",
+                                   ("title : (" + " OR ".join(f'"{w}"' for w in words) + ")",)).fetchall()
+
+                def fit(row):                                     # "Malenia" or "Hunter's Mark" before pages that mention them
+                    tw = [w for w in re.findall(r"[^\W_]+", row[1].lower()) if w not in STOP and w != "main"]   # "Brysko/Main"
+                    hit = sum(w in tw for w in words)
+                    return -(2 * hit + hit / max(1, len(tw)))
+                for rowid, title in sorted(rows, key=fit)[:n + 2]:
                     if title in seen:
                         continue
                     seen.add(title)
+                    body = db.execute("select body from pages where rowid = ?", (rowid,)).fetchone()[0]
                     paras = [x.strip() for x in body.split("\n") if len(x.strip()) > 2
                              and not re.search(r"(?i)\.(png|jpe?g|gif|webp|svg)\b", x)]
                     joined, cur = [], ""

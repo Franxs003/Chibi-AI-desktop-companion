@@ -523,6 +523,7 @@ class Nova:
         brain.use_local(backend, self.cfg.get("local_url", "") if backend != "claude" or self.usage.limit else "",
                         self.cfg.get("local_model", ""), self.cfg.get("local_key", ""))
         brain.local_web = bool(self.cfg.get("local_web", True))
+        brain.claude_pictures_only = bool(self.cfg.get("claude_pictures_only", False))
         brain.game_ai = self.cfg.get("game_ai", "auto")
         brain.game_model = (self.cfg.get("game_model") or "").strip()
         brain.vram_free = self.vram_free
@@ -2495,6 +2496,7 @@ class Nova:
             self._route_said = None
         for b in {id(x): x for x in (self.brain, getattr(self, "phone_brain", None)) if x}.values():
             b.gaming = in_game
+            b.game_title = re.sub(r"[™®©]", "", self.fg_title or "").strip()[:60] if in_game else ""
             if b.local:
                 b.local.free_after = in_game
                 if in_game:

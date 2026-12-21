@@ -189,6 +189,7 @@ def open_settings(app):
     tk.Button(btns, text="Get / pick models...", relief="flat", bg=ACCENT, fg="white",
               command=lambda: __import__("modelpicker").open_picker(win, pick)).pack(side="left", padx=6)
     row(t, 7, "Local mode can search the web", "local_web", cfg.get("local_web", True), "check")
+    row(t, 9, "Hybrid: Claude only for pictures", "claude_pictures_only", cfg.get("claude_pictures_only", False), "check")
     row(t, 8, "Claude requests per day (0 = no limit)", "claude_daily_limit", cfg.get("claude_daily_limit", 0))
     game_modes = {"Automatic (fits it to the game)": "auto", "Small model": "small", "Claude": "claude",
                   "Same model as usual": "same"}
@@ -354,6 +355,7 @@ def open_settings(app):
                       "code_effort", "telegram_token", "summary_time", "local_url", "local_model", "local_key"):
                 new[k] = g[k].strip()
             new["local_web"] = bool(g["local_web"])
+            new["claude_pictures_only"] = bool(g["claude_pictures_only"])
             new["game_ai"] = game_modes.get(g["game_ai"], g["game_ai"] if g["game_ai"] in game_modes.values() else "auto")
             new["game_model"] = g["game_model"].strip()
             new["ui_language"] = next((c for c, n in i18n.LANGUAGES.items() if n == g["ui_language"]), "en")
