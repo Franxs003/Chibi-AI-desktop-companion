@@ -126,6 +126,14 @@ def _written(said, text, but=()):
     return any(len(n) > 3 and n in low and n not in skip for n in names)
 
 
+def _english(text):
+    """Clearly English? (a Spanish video title next to an English question made her answer in Spanish)"""
+    words = re.findall(r"[a-z']+", text.lower())
+    hits = sum(w in ("the", "what", "how", "is", "are", "i", "i'm", "you", "my", "this", "that", "to", "of", "and", "can", "do", "it", "for",
+                     "tell", "would", "which", "why", "should", "watching", "with", "give", "about", "where", "who") for w in words)
+    return hits >= 2 or (hits == 1 and len(words) <= 4)
+
+
 def _drop_unasked(question, reply):
     """Small local models like to add a note/remember action to everything: keep those only when asked."""
     drop = []
@@ -656,7 +664,9 @@ class Brain:
                    "your answer came from. They are hidden from the bubble and shown in the history window.")
         prompt = question
         if context:
-            prompt = f"[Right now on the user's PC: {context}]\n{question}"
+            prompt = (f"[Right now on the user's PC: {context}]\n{question}\n"
+                      + ("(Answer in English, but keep names and titles exactly as written above.)" if _english(question) else
+                         "(Names and titles above may be in another language: answer in the language of the question itself.)"))
         self.trace = {"q": question}                    # what this answer was based on, in case it turns out wrong
         fix = self.hint_fn(question, getattr(self, "game_title", "") if getattr(self, "gaming", False) else "") \
             if getattr(self, "hint_fn", None) else ""
