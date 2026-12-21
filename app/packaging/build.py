@@ -64,6 +64,7 @@ def pyinstaller(characters):
                 "llm", "websearch", "usage", "modelpicker", "i18n", "offline", "mistakes", "hwscan", "screenread", "library", "wikifetch",
                 "steamctl"):
         args += ["--hidden-import", mod]
+    args += ["--exclude-module", "libzim"]           # GPL-3.0: not shipped until the licence question is settled
     args += ["--paths", SRC, os.path.join(SRC, "nova.py")]
     subprocess.run(args, check=True, cwd=SRC)
     app_dir = os.path.join(OUT, APP_NAME)

@@ -1,8 +1,18 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
+
+- **Her own offline brain, set up for you:** right-click her > Settings > *Set up her offline brain…* checks your PC, downloads a free model (about 3 GB, through Ollama) and switches her to it. No Claude needed; you can still add it later. New users are offered this on first start.
+- **Game wikis on your PC:** she downloads the wiki of your Steam games (Warframe, Path of Exile, and many fandom / wiki.gg wikis) and answers game questions from it offline. After you close a game she has no wiki for, she offers to get one. Say "get the wiki for …" for any other game.
+- **"That's wrong":** say it after an answer (or "that's wrong, it's …") and she writes it down on your PC. Next time you ask nearly the same thing she uses the right answer. *Answers she got wrong…* in Settings lets you see, fix or delete them.
+- **Reading your screen without Claude:** with a small picture model on your PC (Settings > AI), she reads stats exactly (Windows' own text reading), compares two items (Rivens, gear) side by side, and says when the choices on the screen have no names instead of guessing. New mode *Hybrid: Claude only for pictures*.
+- She vibes and dances along while music plays.
+- Questions in English get answers in English, even next to a video title in another language.
+- Fix: a comment during a game could leave her stuck on the small game model.
+- Fix: if her settings file couldn't be saved, a finished wiki could download again and again.
+- The interface is translated into all 10 languages again, including the new windows.
 - No more FPS dip when alt-tabbing out of a game: her unprompted AI comments now wait until the game is closed (they used to load a model onto the graphics card as soon as the game left the front).
-- Offline library: put Kiwix `.zim` files (e.g. English Wikipedia, Stack Exchange sites, game wikis) in the `library` folder and her local model answers fact questions from them, offline. Needs the optional `libzim` package (GPL-3.0, not bundled in the installer yet - licensing to be decided before a release). The answer tag shows "📚 library".
+- Offline library: put Kiwix `.zim` files (e.g. English Wikipedia, Stack Exchange sites, game wikis) in the `library` folder and her local model answers fact questions from them, offline. Kiwix files need the optional `libzim` package (GPL-3.0), which is not in the installer: it works when running from source with `pip install libzim`. The downloaded game wikis above don't need it. The answer tag shows "📚 library".
 - Local answers no longer show made-up "SOURCE:" links.
 
 - If the local model says it did something ("Turning the volume up!") without actually doing it, hybrid mode now asks Claude instead.
