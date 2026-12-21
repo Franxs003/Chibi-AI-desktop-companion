@@ -68,9 +68,11 @@ class Library:
                 db = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
                 done = db.execute("select v from meta where k='continue'").fetchone()
                 name = db.execute("select v from meta where k='name'").fetchone()[0]
+                whole = bool(done and done[0] == "done")
+                some = whole or db.execute("select max(rowid) from pages").fetchone()[0] or 0
                 db.close()
-                if done and done[0] == "done":                   # still downloading otherwise
-                    self.zims.append((name, WikiFile(p)))
+                if whole or some > 500:                          # half a wiki is better than none
+                    self.zims.append((name, WikiFile(p, whole)))
             except Exception as e:
                 log.warning("Library: skipped %s (%s)", os.path.basename(p), e)
         self.ok = bool(self.zims)
@@ -105,7 +107,7 @@ class Library:
 
     def _articles(self, name, a, words, n, raw=()):
         if isinstance(a, WikiFile):
-            return a.articles(words, n)
+            return a.articles(words, n, raw)
         from libzim.search import Query, Searcher
         from libzim.suggestion import SuggestionSearcher
         found = []
@@ -174,7 +176,7 @@ class Library:
                "Cooking Q&A": re.compile(r"(?i)\b(cook|bake|recipe|food|eat|kitchen|oven|fry|boil)")}
 
     # what people call a game when its wiki is named differently
-    ALIASES = {"UESPWiki": ("skyrim", "oblivion", "morrowind", "elder scrolls"), "bg3.wiki": ("baldur's gate 3", "baldurs gate 3", "bg3", "baldur's gate"),
+    ALIASES = {"UESPWiki": ("skyrim", "oblivion", "morrowind", "elder scrolls"), "Elder Scrolls": ("skyrim", "oblivion", "morrowind"), "bg3.wiki": ("baldur's gate 3", "baldurs gate 3", "bg3", "baldur's gate"),
                "GTA Wiki": ("grand theft auto",), "Age of Empires Series Wiki": ("age of empires",),
                "Ghost Franchise Wiki": ("ghost of tsushima", "ghost of yotei"), "Megami Tensei Wiki": ("persona",),
                "Bulbapedia": ("pokemon",), "Pokémon Wiki": ("pokemon",), "Halo Alpha": ("halo",), "Escape from Tarkov Wiki": ("tarkov",),
@@ -187,9 +189,17 @@ class Library:
         """The words of the question that name this library's game ("elden ring"), or ""."""
         base = re.sub(r"(?i)\b(wiki|official|series|franchise)\b", "", name).strip(" .").lower()
         for p in (base, *base.split(": "), *self.ALIASES.get(name, ())):
+            if p == "path of exile" and re.search(r"path of exile (?:2|ii)\b", q):
+                continue                                         # the second game has its own wiki
             if len(p) > 2 and re.search(r"(?<!\w)" + re.escape(p) + r"(?!\w)", q):
                 return p
         return ""
+
+    def covers(self, game):
+        """Is there a wiki for this game (by its window title)?"""
+        if re.search(r"(?i)path of exile (?:2|ii)\b", game):    # not the first game's wiki
+            return any(re.search(r"(?i)path of exile 2", n) for n, _ in self.zims)
+        return any(self._named(n, game.lower()) for n, _ in self.zims if not self.GENERAL.search(n))
 
     def knows(self, name, question, game=""):
         """True/False: is this a real thing in the game it's about (or in any game wiki)? None when there's no telling."""
@@ -198,14 +208,25 @@ class Library:
         named = [(n, a) for n, a in wikis if self._named(n, q)] or [(n, a) for n, a in wikis if game and self._named(n, game.lower())]
         if not named and game:
             return None                                          # a game there's no wiki for
-        for t in dict.fromkeys((name, _TAIL.sub("", name))):
+        # "Pyreblaster's maximum range", "durability of the Fenris Set": the thing itself is what has to exist
+        tries = [name, _TAIL.sub("", name), re.split(r"(?i)['\u2019]s\s", name)[0], re.split(r"(?i)\bof (?:the |a )?", name)[-1]]
+        for t in dict.fromkeys(x.strip() for x in tries if len(x.strip()) > 2):
             for _, a in named or wikis:
                 if not isinstance(a, WikiFile):
                     if named:
                         return None
                 elif a.has(t):
                     return True
-        return False
+        for n, a in self.zims:                                   # a real thing outside the game wikis (an old game, a person...)
+            if n == "Wikipedia" and not named:
+                with self.lock:
+                    for t in ("_".join(w.capitalize() for w in name.split()), "_".join(name.split()).capitalize(), "_".join(name.split())):
+                        try:
+                            if a.has_entry_by_path(t):
+                                return True
+                        except Exception:
+                            pass
+        return None if any(not getattr(a, "whole", True) for _, a in named) else False
 
     def lookup(self, question, budget=MAX_NOTES, keep=3, game=""):
         """Short notes for a question from the best articles across all libraries, or "" if nothing fits."""
@@ -254,21 +275,72 @@ class Library:
                     found.append((score, name, title, paras))
         found.sort(key=lambda f: -f[0])
         notes, used = [], 0
-        for _, name, title, paras in found[:keep]:
-            key = [w for w in words if w not in title.lower() and w not in name.lower()] or words   # what's asked about it
-            hits = [p for p in paras[1:60] if sum(w in p.lower() for w in key) >= max(1, len(key) // 2)]
-            if GET.search(question):                             # "how do I get it": the part that says where it comes from
-                hits = [p for p in paras[1:80] if SOURCE_OF.search(p)][:2] + [h for h in hits if not SOURCE_OF.search(h)]
-            body = " ".join([paras[0]] + hits[:3])               # the intro plus the most relevant parts
-            room = min(budget - used, 1100)
+        top = found[0][0] if found else 0
+        for score, name, title, paras in found[:keep]:
+            if notes and score < top * 0.55:
+                break                                            # a much weaker match only distracts
+            room = min(budget - used, 1500 if not notes else 700)
             if room < 200:
                 break
-            body = body[:room].rsplit(" ", 1)[0]
+            key = [w for w in words if w not in title.lower() and w not in name.lower()] or words   # what's asked about it
+            body = best_parts(paras, key, question, room)
             notes.append(f"[{name}: {title}] {body}")
             used += len(body)
         if notes:
             log.info("Library: %s for %r", ", ".join(n.split("]")[0][1:] for n in notes), question[:60])
         return "\n".join(notes)
+
+
+# what an answer to a question looks like, so the right part of a long page is found: (question, words in the answer)
+_LOOKS = [(re.compile(q, re.I), re.compile(a, re.I)) for q, a in (
+    (r"\b(where|get|find|farm|obtain|unlock|drop|buy|located?|spawn|acquire|craft|come from)\b",
+     r"\b(locat\w+|found|find|obtain\w*|acqui\w+|drop\w*|reward\w*|purchas\w*|buy|bought|sold|sells|vendor|merchant|unlock\w*|craft\w*|"
+     r"blueprints?|spawns?|appears?|chest|quest|defeat\w*|region|area|near|inside|loot\w*|biome|earned|chance)\b"),
+    (r"\b(how (?:much|many|long|far|often)|cost|price|damage|range|level|health|number|percent|chance|duration|cooldown|timer|when)\b", r"\d"),
+    (r"\b(weak\w*|counter|beat|kill|defeat|resist\w*|fight|strateg\w+)\b",
+     r"\b(weak\w*|vulnerable|resist\w*|immune|dodge|attacks?|strateg\w+|fire|frost|poison|lightning|stagger\w*|damage|tips?)\b"),
+    (r"\b(what (?:does|do|is|are)|effect|ability|abilities|use for|used for)\b",
+     r"\b(increas\w+|grants?|gives?|deals?|allows?|reduc\w+|effect\w*|used|causes?|provides?|restores?|abilit\w+)\b"))]
+
+
+def best_parts(paras, key, question, room):
+    """The passages of a page that answer the question, in page order; the opening lines come along for context."""
+    parts = []
+    for p in paras[:400]:                                        # long paragraphs in pieces, so one can't eat all the room
+        while len(p) > 420:
+            cut = max(p.rfind(". ", 150, 400), p.rfind("; ", 150, 400), p.rfind("\n", 150, 400))
+            cut = cut + 1 if cut > 0 else p.rfind(" ", 0, 400) if " " in p[:400] else 400
+            parts.append(p[:cut].strip())
+            p = p[cut:].strip()
+        if p:
+            parts.append(p)
+    if not parts:
+        return ""
+    low = [p.lower() for p in parts]
+    stems = {w: w[:max(4, len(w) - 2)] if len(w) > 4 else w for w in key}
+    seen_in = {w: sum(s in x for x in low) for w, s in stems.items()}
+    looks = [a for q, a in _LOOKS if q.search(question)]
+    scored = []
+    for i, x in enumerate(low):
+        s = sum(1 + 2 / seen_in[w] for w, st in stems.items() if seen_in[w] and st in x)       # rare words count more
+        s += sum(min(2.5, 0.8 * len(set(a.findall(x)))) for a in looks)
+        s += 0.8 if i < 3 else 0                                 # pages open with the point
+        s -= 1.5 if re.search(r"\b(update \d|hotfix|patch notes|introduced in|version history|references:|gallery:|trivia:)", x) else 0
+        scored.append((s, -i))
+    first = parts[0][:260 if len(parts) > 1 else room].rsplit(" ", 1)[0] if len(parts[0]) > 260 else parts[0]
+    left, chosen = room - len(first), {0}
+    for s, i in sorted(scored, reverse=True):
+        i = -i
+        if i in chosen and len(first) == len(parts[0]) or s <= 0:
+            continue
+        if len(parts[i]) <= left:
+            chosen.add(i)
+            left -= len(parts[i]) - (len(first) if i == 0 else 0)
+            if i == 0:
+                first = parts[0]
+        if left < 60:
+            break
+    return " ".join(first if i == 0 else parts[i] for i in sorted(chosen))[:room + 40]
 
 
 # questions about one named thing: "where does the Pathos Clamp drop in warframe" -> Pathos Clamp
@@ -313,8 +385,37 @@ def mentions(name, text):
 
 class WikiFile:
     """A wiki saved by wikifetch.py: SQLite full-text search over plain-text pages."""
-    def __init__(self, path):
-        self.path = path
+    def __init__(self, path, whole=True):
+        self.path, self.whole = path, whole                      # whole: False while it's still downloading
+
+    def named_in(self, raw):
+        """Titles that the question says word for word ("the mimic", "interstate 2"), longest first."""
+        out = []
+        try:
+            db = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
+            try:
+                raw = [w for w in re.findall(r"\w+", " ".join(raw))]
+                for size in range(min(6, len(raw)), 0, -1):
+                    for i in range(len(raw) - size + 1):
+                        part = raw[i:i + size]
+                        if part[-1] in STOP or all(w in STOP for w in part) or (size == 1 and len(part[0]) < 4):
+                            continue
+                        if any(set(part) <= set(d) for _, d in out):
+                            continue                             # inside a longer title already found
+                        tries = [part] + ([part[:-1] + [part[-1][:-1]]] if part[-1].endswith("s") else [])
+                        for t in tries:
+                            hit = [r for r in db.execute("select rowid, title from pages where pages match ? order by length(title) "
+                                                         "limit 8", ('title : "' + " ".join(t) + '"',))
+                                   if [w for w in re.findall(r"\w+", r[1].lower())
+                                       if w not in ("the", "a", "main")] == [w for w in t if w not in ("the", "a")]]
+                            if hit:
+                                out.append((hit[0], part))
+                                break
+            finally:
+                db.close()
+        except Exception as e:
+            log.debug("Title check failed in %s: %s", os.path.basename(self.path), e)
+        return [r for r, _ in out][:2]
 
     def has(self, name):
         """Does this wiki mention the name anywhere (or have a page that sounds like it)?"""
@@ -338,7 +439,7 @@ class WikiFile:
             log.debug("Library name check failed in %s: %s", os.path.basename(self.path), e)
             return True                                          # can't tell: don't accuse anyone of inventing things
 
-    def articles(self, words, n):
+    def articles(self, words, n, raw=()):
         words = [re.sub(r"[^\w]", "", w) for w in words]
         words = [w for w in words if w]
         if not words:
@@ -347,6 +448,7 @@ class WikiFile:
         try:
             db = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
             queries = [" AND ".join(f'"{w}"' for w in words), " OR ".join(f'"{w}"' for w in words)]
+            exact = self.named_in(raw) if raw else []
             for q in queries:
                 rows = db.execute("select rowid, title from pages where pages match ? "
                                   "order by bm25(pages, 8.0, 1.0) limit 20", (q,)).fetchall()
@@ -357,7 +459,7 @@ class WikiFile:
                     tw = [w for w in re.findall(r"[^\W_]+", row[1].lower()) if w not in STOP and w != "main"]   # "Brysko/Main"
                     hit = sum(w in tw for w in words)
                     return -(2 * hit + hit / max(1, len(tw)))
-                for rowid, title in sorted(rows, key=fit)[:n + 2]:
+                for rowid, title in exact + sorted(rows, key=fit)[:n + 2]:
                     if title in seen:
                         continue
                     seen.add(title)

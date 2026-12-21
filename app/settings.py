@@ -188,6 +188,7 @@ def open_settings(app):
         ai_status.config(text=f"Using {m}. Press Save.")
     tk.Button(btns, text="Get / pick models...", relief="flat", bg=ACCENT, fg="white",
               command=lambda: __import__("modelpicker").open_picker(win, pick)).pack(side="left", padx=6)
+    row(t, 13, "Offer to get a wiki after a new game", "offer_wikis", cfg.get("offer_wikis", True), "check")
     row(t, 7, "Local mode can search the web", "local_web", cfg.get("local_web", True), "check")
     row(t, 9, "Hybrid: Claude only for pictures", "claude_pictures_only", cfg.get("claude_pictures_only", False), "check")
     row(t, 8, "Claude requests per day (0 = no limit)", "claude_daily_limit", cfg.get("claude_daily_limit", 0))
@@ -356,6 +357,7 @@ def open_settings(app):
                       "code_effort", "telegram_token", "summary_time", "local_url", "local_model", "local_key"):
                 new[k] = g[k].strip()
             new["local_web"] = bool(g["local_web"])
+            new["offer_wikis"] = bool(g["offer_wikis"])
             new["claude_pictures_only"] = bool(g["claude_pictures_only"])
             new["game_ai"] = game_modes.get(g["game_ai"], g["game_ai"] if g["game_ai"] in game_modes.values() else "auto")
             new["game_model"] = g["game_model"].strip()

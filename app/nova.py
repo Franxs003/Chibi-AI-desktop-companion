@@ -415,6 +415,7 @@ class Nova:
         threading.Thread(target=self.update_loop, daemon=True, name="updates").start()
         self.brain.personality = self.char.personality
         self.setup_ai(self.brain)
+        self.root.after(60000, self.wiki_worker)            # carry on with a wiki that was still downloading
         self.coder = Brain(self.name, self.cfg.get("model", ""))      # separate, so you can chat while she codes
         self.coder.on_usage = self.usage.add
         self.coder.personality = self.char.personality
@@ -1594,6 +1595,20 @@ class Nova:
                 return f"Okay, I'll react to {game} again!"
             self.save_cfg({"watch_muted": muted + [game]})
             return f"Got it, I won't comment on {game} anymore 🤐"
+        if kind == "get_wiki":
+            game = str(a.get("game", ""))[:60]
+
+            def look():
+                import wikifetch
+                found = wikifetch.find_wiki(game)
+                if found:
+                    self.events.put(("offer_wiki", (game, found)))
+                else:
+                    reply(f"I couldn't find a wiki for {game}, sorry!")
+            if getattr(self.brain, "library", None) and self.brain.library.covers(game):
+                return f"I already have a wiki for {game}! 📚"
+            threading.Thread(target=look, daemon=True, name="wiki-find").start()
+            return f"Looking for a {game} wiki... 📚"
         if kind == "brain":
             use = str(a.get("use") or "auto")
             for b in {id(x): x for x in (self.brain, getattr(self, "phone_brain", None)) if x}.values():
@@ -1773,13 +1788,80 @@ class Nova:
         if self.approvals and not self.approve_win:
             self.ask_approval(*self.approvals.pop(0))
 
-    def ask_approval(self, cmd, why):
+    # ---------- wikis for new games ----------
+    def wiki_folder(self):
+        return self.cfg.get("library_dir") or os.path.join(storage.DATA, "library")
+
+    def wiki_check(self, game):
+        """You just closed a game: if there's no wiki for it, look for one and ask once whether to get it."""
+        lib = getattr(self.brain, "library", None)
+        asked = self.cfg.get("wiki_asked", [])
+        if (not game or not self.cfg.get("library", True) or not self.cfg.get("offer_wikis", True) or lib is None
+                or game.lower() in asked or lib.covers(game)):
+            return
+
+        def work():
+            import wikifetch
+            found = wikifetch.find_wiki(game)
+            log.info("Wiki for %r: %s", game, found)
+            if found:
+                self.events.put(("offer_wiki", (game, found)))
+        threading.Thread(target=work, daemon=True, name="wiki-find").start()
+
+    def offer_wiki(self, game, found):
+        if self.busy or self.approve_win or self.in_game:
+            return                                               # another time: the next time the game closes
+        name, api, n = found
+        self.save_cfg({"wiki_asked": (self.cfg.get("wiki_asked", []) + [game.lower()])[-200:]})
+        self.ask_approval(f"{name}\n{n:,} pages, about {max(1, round(n / 2500))} min\n{api.split('/')[2]}", "",
+                          say=f"I don't have a wiki for {game}. Want me to get it, so I can help you there? 📚",
+                          on_yes=lambda: self.get_wiki(name, api))
+
+    def get_wiki(self, name, api):
+        """Download a wiki in the background (it carries on after a restart), then start using it."""
+        todo = self.cfg.get("wiki_downloads", [])
+        if api not in todo:
+            self.save_cfg({"wiki_downloads": todo + [api]})
+        self.busy = False
+        self.set_state("idle")
+        self.say(f"Getting the {name}! I'll tell you when I've read it~ 📚", 5)
+        self.wiki_worker()
+
+    def wiki_worker(self):
+        if getattr(self, "_wiki_busy", False) or not self.cfg.get("wiki_downloads"):
+            return
+        self._wiki_busy = True
+
+        def work():
+            import library
+            import wikifetch
+            try:
+                while self.cfg.get("wiki_downloads"):
+                    api = self.cfg["wiki_downloads"][0]
+                    os.makedirs(self.wiki_folder(), exist_ok=True)
+                    try:
+                        path = wikifetch.fetch(api, self.wiki_folder())
+                    except Exception as e:
+                        log.warning("Wiki download stopped (%s): %r", api, e)
+                        return                                   # what's there is kept; she goes on next time she starts
+                    self.save_cfg({"wiki_downloads": [a for a in self.cfg["wiki_downloads"] if a != api]})
+                    if path:
+                        new = library.Library(self.wiki_folder())
+                        for b in (self.brain, getattr(self, "phone_brain", None)):
+                            if b:
+                                b.library = new
+                        self.later(f"I've read the {os.path.basename(path)[:-12].replace('_', ' ')}! Ask me anything about it~ 📚", 5)
+            finally:
+                self._wiki_busy = False
+        threading.Thread(target=work, daemon=True, name="wiki-get").start()
+
+    def ask_approval(self, cmd, why, say="", on_yes=None):
         if self.approve_win or not cmd:
             return
         self.cancellable = False
         self.busy = True
         self.set_state("listening")
-        self.say(f"Can I run this?{' (' + why + ')' if why else ''}", 120)
+        self.say(say or f"Can I run this?{' (' + why + ')' if why else ''}", 120)
         win = tk.Toplevel(self.root)
         win.overrideredirect(True)
         win.attributes("-topmost", True)
@@ -1798,6 +1880,9 @@ class Nova:
 
         def yes():
             close()
+            if on_yes:
+                on_yes()
+                return
             self.start_job(lambda: self.actions.run_command(cmd), "Running it...", cancellable=False)
 
         def no():
@@ -1844,6 +1929,8 @@ class Nova:
                 self.cancel_job()
             elif kind == "history":
                 self.open_history()
+            elif kind == "offer_wiki":
+                self.offer_wiki(*data)
             elif kind == "song":
                 if (data and not self.bubble and time.time() - self.reacted.get("_song", 0) > 1800
                         and not self.in_game and random.random() < 0.6):
@@ -2493,11 +2580,16 @@ class Nova:
             return
         if not in_game:
             self._left_game = time.time()
+            played, self._played = getattr(self, "_played", ""), ""
+            if played:
+                self.root.after(8000, lambda: self.wiki_check(played))
         elif time.time() - getattr(self, "_left_game", 0) > 300:    # alt-tabbing back isn't a new game
             self._route_said = None
         for b in {id(x): x for x in (self.brain, getattr(self, "phone_brain", None)) if x}.values():
             b.gaming = in_game
             b.game_title = re.sub(r"[™®©]", "", self.fg_title or "").strip()[:60] if in_game else ""
+            if in_game and (self.fg_exe or "").lower() not in self.VIDEO_APPS:
+                self._played = b.game_title
             if b.local:
                 b.local.free_after = in_game
                 if in_game:

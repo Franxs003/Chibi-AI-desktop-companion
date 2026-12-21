@@ -568,6 +568,16 @@ def quick_parse(text, apps, routines=None):
     if m:
         t = m.group(1)
 
+    m = re.search(r"\b(?:loud|louder|quieter|volume|sound|(?:turn|drop|lower|raise|bring) (?:it|that)(?: up| down)?)\b.*?\b(\d{1,3})(?: ?%| percent)?$", t)
+    if m and int(m.group(1)) <= 100 and len(t.split()) <= 9 and not re.search(r"^(what|why|how|who|is|was|when|play|watch|open|search|find|put on)\b|\bremind|\btimer|\bin \d", t):
+        return {"type": "volume", "level": int(m.group(1))}
+    m = re.match(r"^open (?:up )?(?:youtube|yt) and (?:play|put on|search for|search|find)(?: me)?(?: some)? (.{2,80})$", t)
+    if m:
+        return {"type": "youtube", "query": m.group(1), "play": " and play" in t or " and put on" in t}
+    m = re.match(r"^(?:get|download|fetch|add|find)(?: me)?(?: the| a)? wiki (?:for|of|about) (?:the game )?(.{3,60})$"
+                 r"|^(?:get|download|add)(?: me)?(?: the)? (.{3,50}?) wiki$", t)
+    if m:
+        return {"type": "get_wiki", "game": (m.group(1) or m.group(2)).strip().title()}
     # wordings the small gaming model kept fumbling (from the 12-19 log)
     m = re.match(r"^(activate|enable|turn on|switch on|start|put on|activa|pon|deactivate|disable|turn off|switch off|"
                  r"stop|end|exit|quit|desactiva|quita) (?:the |el )?(?:game|gaming|juego) ?mode$|^(?:modo juego)$", t)

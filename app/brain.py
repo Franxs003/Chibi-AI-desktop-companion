@@ -34,6 +34,7 @@ CURRENT = re.compile(r"(?i)\b(weather|forecast|news|latest|newest|today|tonight|
 # "turn the volume up" answered with "Turning it up!" and no ACTION: the model only *said* it did it
 COMMANDISH = re.compile(r"(?i)^\W*(?:(?:hey|ok|okay|please|can you|could you)\W+)*(?:\w+,\s*)?(?:put|set|turn|switch|stop|pause|"
                         r"play|open|close|launch|start|send|type|write|activate|enable|disable|mute|unmute|skip|"
+                        r"queue|unpause|resume|ping|kill|next|previous|search|google|save|remember|find|show|get|add|crank|"
                         r"move|make|change|lower|raise|minimi[sz]e|maximi[sz]e|remind|pon|abre|cierra|para|sube|baja|"
                         r"activa|desactiva|manda|escribe)\b")
 CLAIMED = re.compile(r"(?i)\b(?:i'?ve|i have|i'?ll|i will|let me|let'?s|i'?m|all set|done|got it|"
@@ -47,6 +48,9 @@ MINE = re.compile(r"(?i)\b(?:am i|do i have|have i|i have|i'?m|my|equipped|insta
 GAME_WORDS = re.compile(r"(?i)\b(farm|drops?|spawn|steel path|loot|craft|unlock|boss|build|mod|blueprint)\b")
 BUILDS = re.compile(r"(?i)\b(builds?|loadouts?|best (?:mods?|weapons?|gear|perks?|settings))\b")
 NOT_ABOUT_GAME = re.compile(r"(?i)\b(weather|forecast|rain|temperature|news|stock|price|president|movie|song|time is it)\b")
+# things on the PC: here "Done!" without having done it is a lie (unlike "make me laugh")
+DEVICE = re.compile(r"(?i)\b(volume|sound|audio|music|song|track|video|youtube|timer|reminder|alarm|window|app|mute|unmute|"
+                    r"pause|unpause|skip|open|close|launch|play|queue|remind|ping)\b")
 CODE_ASKED = re.compile(r"(?i)\b(code|script|program|python|java|json|html|css|function|command|regex|sql|mod)\b")
 LOCAL_RULES = ("\nYou can't browse the web yourself. If answering a QUESTION needs current or online information (news, "
                "weather, prices, scores, release dates, anything after your training), reply with exactly NEED_WEB and "
@@ -107,7 +111,7 @@ def _drop_unasked(question, reply):
         drop += ["note", "remember", "forget"]
     if not re.search(r"\b(install|reinstall|download|instala|descarga)", question, re.I):
         drop.append("steam_install")            # "play elden ring" must never start a download
-    if not re.search(r"\b(timer|remind|reminder|alarm|alert|wake|minutes?|mins?|seconds?|secs?|hours?|hrs?|"
+    if not re.search(r"\b(another one for \d+|ping me|timer|remind|reminder|alarm|alert|wake|minutes?|mins?|seconds?|secs?|hours?|hrs?|"
                      r"o'?clock|tonight|tomorrow|later|in an? |at \d|\d+ ?(am|pm)|minutos?|segundos?|horas?|"
                      r"recu[eé]rda|av[ií]same|alarma)", question, re.I):
         drop += ["timer", "reminder"]            # "what is 25 times 4" isn't a 100-second timer
@@ -116,15 +120,17 @@ def _drop_unasked(question, reply):
         drop += ["timer", "reminder"]            # "how many hours is 300 minutes?" is a question, not a timer
     if not re.search(r"(?i)\b(play|put|throw|pon|ponme|watch|listen|hear|youtube|yt|song|songs|music|video|videos|"
                      r"trailer|clip|stream|mix|playlist|show me|ver|v[ií]deos?|escuchar|canci[oó]n|m[uú]sica|"
-                     r"upload|episode|vlog|gameplay|soundtrack|ost)\b", question):
+                     r"upload|episode|vlog|gameplay|soundtrack|ost|queue|tunes?|beats|jazz|rock|metal|pop|rap|hip ?hop|phonk|"
+                     r"lo-?fi|techno|edm|classical|synthwave|ambient)\b", question):
         drop.append("youtube")                   # "who wrote romeo and juliet?" isn't a request for a video
-    if not re.search(r"(?i)\b(pause|resume|play|skip|next|previous|prev|back|volume|louder|quieter|loud|quiet|"
+    if not re.search(r"(?i)\b(unpause|(?:turn|crank|bring) (?:it|that|this) (?:up|down)|(?:turn|crank) (?:up|down)|"
+                     r"pause|resume|play|skip|next|previous|prev|back|volume|louder|quieter|loud|quiet|"
                      r"mute|unmute|sound|track|song|music|stop|sube|baja|pausa|siguiente|anterior|silencio)", question):
         drop.append("media")                     # "i just beat a boss" isn't "pause my music"
     if not re.search(r"(?i)\b(type|write|send|post|say|message|reply|tell \w+ (on|in)|escribe|manda|env[ií]a|"
                      r"contesta)\b", question):
         drop.append("type_text")                 # never type into an app unless asked to
-    if not re.search(r"(?i)\b(open|launch|start|run|fire|boot|load|play|get \w+ running|abre|abrir|inicia|"
+    if not re.search(r"(?i)\b(^and .+ (?:too|also|as well)$|open|launch|start|run|fire|boot|load|play|get \w+ running|abre|abrir|inicia|"
                      r"lanza|ejecuta|juega)\b", question):
         drop.append("open_app")
     if not re.search(r"(?i)\b(screen|see|look|this|that|what'?s on|pantalla|mira|ves|showing|window|game|playing)\b",
@@ -181,6 +187,22 @@ class Brain:
         self.local_web = True       # local mode may search the web (DuckDuckGo + wttr.in for weather)
         self.on_usage = None        # called with the token counts of every Claude reply (usage meter)
         self.over_limit = None      # returns True when today's Claude budget is used up
+
+    def _make_good(self, system, question, reply):
+        """She was told to do something and only talked about it: ask once more for the action itself. If there is none and
+        she claimed it was done, say so honestly."""
+        import actions as _acts
+        if _acts.extract(reply)[1] or NEED_WEB in reply or not self.extra:
+            return reply
+        again = self._local(system, f"{question}\n\n(This is a command. Reply with only the one ACTION line that does it. "
+                                    "If no action type fits, reply NONE.)", max_tokens=120, timeout=45)
+        did = _acts.extract(again or "")[1]
+        if did:
+            log.info("She only said it; the second try did it: %s", json.dumps(did[0])[:120])
+            return _acts.extract(reply)[0].strip() + "\nACTION: " + json.dumps(did[0], ensure_ascii=False)
+        if (CLAIMED.search(reply) or len(reply) < 40):
+            return "Hmm, I'm not sure how to do that one. Could you say it another way?"
+        return reply
 
     def _invented(self, question, game):
         """If the question names something that's in no game wiki and in no web result, an honest answer; else ""."""
@@ -753,6 +775,8 @@ class Brain:
                 if not _acts.extract(reply)[1]:
                     log.info("Local reply claimed an action it didn't do (%r); asking Claude instead", reply[:100])
                     reply = None                               # "Turning the volume up!" with nothing done
+            if reply and self.mode == "local" and not image and not from_library and COMMANDISH.search(question) and DEVICE.search(question):
+                reply = self._make_good(sys_local, question, reply)
             if reply:
                 reply = _drop_unasked(question, reply)
             if reply is not None and NEED_WEB not in reply:
