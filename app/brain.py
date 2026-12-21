@@ -55,6 +55,7 @@ FIGHT = re.compile(r"(?i)\b(fight\w*|boss\w*|battl\w*|intense|combat|enem(?:y|ie
                    r"shoot\w*|headshots?|died|dying|victory)\b")
 # "which riven is better", "which mission should I do": there are choices on the screen
 CHOOSE = re.compile(r"(?i)\b(?:which|what)\b.*\b(?:better|best|pick|choose|should i|worth|stronger|higher)\b|\bcompare\b|\bbetter\b.*\bor\b")
+NOT_A_CHOICE = re.compile(r"(?i)\b(?:normal|easy|hard|remaining|cap|daily|weekly|\d+[hm] ?\d*)\b")      # switches, limits and timers
 JUDGE = re.compile(r"(?i)\b(good|bad|better|best|improve|rate|think of|thoughts|change|missing|wrong|worth|ok|okay|optimal|fix)\b")
 NOT_ABOUT_GAME = re.compile(r"(?i)\b(weather|forecast|rain|temperature|news|stock|price|president|movie|song|time is it)\b")
 # things on the PC: here "Done!" without having done it is a lie (unlike "make me laugh")
@@ -747,7 +748,7 @@ class Brain:
         meaning = ""
         for name, count in counters[:3]:
             what = lib.explain(name, game) if lib and lib.ok and game else ""
-            meaning += f"- {name} ({count}) is a progress counter, not one of the choices." + (f" Wiki: {what}" if what else "") + "\n"
+            meaning += f"- {name} ({count}) is the user's own progress. It is NOT a mission and not a choice." + (f" Wiki: {what}" if what else "") + "\n"
         first = ("Copy every label with its value from the list or panel on this screen that has the answer, one per line as "
                  f"label: value. Question: {question}" if simple else          # row by row: numbers don't slip a line
                  f"{question}\nAnswer briefly from this screenshot. Look in its menus and lists, not only at the picture. "
@@ -759,6 +760,7 @@ class Brain:
         elif choosing and lines:
             first = (f"{question}\n" + (f"Careful: {', '.join(n for n, _ in counters)} is a progress counter, not a choice.\n" if counters else "")
                      + "Which choices does this screen show BY NAME, and what does it say about each? Copy names and numbers exactly. "
+                       "Page titles, tabs, difficulty switches (Normal, Hard...), timers and counters are NOT choices. "
                        "If the choices are only pictures without names, reply exactly: NO NAMES")
         if facts or row:
             got = [facts or row, exact, ""]              # nothing left for the picture model to do
@@ -783,7 +785,8 @@ class Brain:
         log.info("Her eyes: %.0f s, topic %r", time.time() - t0, topic)
         # a "choice" that is only a counter, or that isn't written anywhere on the screen, is a guess
         unnamed = bool(lines and choosing and not facts and not judge
-                       and ("NO NAMES" in said.upper() or not _written(said, exact, [n for n, _ in counters])))
+                       and ("NO NAMES" in said.upper() or not _written(said, exact, [n for n, _ in counters] + [
+                           w for row in exact.split("\n") if NOT_A_CHOICE.search(row) for w in (row, *row.split("  "))])))
         if unnamed:
             said = ""
         notes = ""
@@ -821,14 +824,16 @@ class Brain:
             ask += ("\n(Say which one you'd pick and why, using only the comparison above, and what the other one has instead. "
                     "A plus on recoil or a cost, or a value like x0.58, is a downside. "
                     "Which is better can depend on the build: say so if it's close.)")
-        elif unnamed:
-            ask += ("\n(The screen does NOT show the names or rewards of the choices, so you can't tell which is best. Say that plainly, "
-                    "ask the user to hover over or open one and ask again, and add one useful thing from the above. Don't pick one.)")
         if fresh or time.time() - self.last > 600:
             self.history = []
         t1 = time.time()
-        reply = self._local_patient(system, ask, None, self.history[-4:])
-        if lines and reply:
+        if unnamed:                                      # said by code: a small model picks one anyway
+            mine_ = " and ".join(f"{n} ({c})" for n, c in counters[:2])
+            reply = ("I can't tell which one is best from here: this screen doesn't show their names or rewards. "
+                     + (f"{mine_} is your own progress, not one of the choices. " if mine_ else "") + "Hover over or open one and ask me again! 👀")
+        else:
+            reply = self._local_patient(system, ask, None, self.history[-4:])
+        if lines and reply and not unnamed:
             bad = screenread.wrong_numbers(reply, ask, said, text)
             if bad:                                      # a number nobody read anywhere: once more, or without it
                 log.info("Numbers that aren't on the screen: %s", bad)

@@ -192,17 +192,25 @@ def compare(found):
         return ""
     (a, sa), (b, sb) = items
     show = lambda v: f"x{v[0]:g}" if v[1] == "x" else f"{v[0]:+g}{v[1]}"
-    out, used = [], set()
+    bad = lambda k, v: (v[1] == "x" and v[0] < 1) or (v[0] < 0) != bool(re.search(r"recoil|cost|cooldown|reload time|weight", k))
+    both, only = [], {a: ([], []), b: ([], [])}                  # per item: a small model mixes up who has what in a list of stats
+    used = set()
     for k, x in sa.items():
         twin = k if k in sb else next(iter(difflib.get_close_matches(k, sb, 1, 0.8)), None)
         if twin is None:
-            out.append(f"- {k}: only {a} has it ({show(x)})")
+            only[a][bad(k, x)].append(f"{k} {show(x)}")
             continue
         used.add(twin)
         y = sb[twin]
-        out.append(f"- {k}: the same on both ({show(x)})" if x == y else
-                   f"- {k}: {a if x[0] > y[0] else b} has the higher number ({a} {show(x)}, {b} {show(y)})")
-    out += [f"- {k}: only {b} has it ({show(y)})" for k, y in sb.items() if k not in used]
+        both.append(f"{k} is the same, {show(x)}" if x == y else
+                    f"{k}: {a if x[0] > y[0] else b} is higher ({a} {show(x)}, {b} {show(y)})")
+    for k, y in sb.items():
+        if k not in used:
+            only[b][bad(k, y)].append(f"{k} {show(y)}")
+    out = ["On both: " + "; ".join(both)] if both else []
+    for n, (good, down) in only.items():
+        if good or down:
+            out.append(f"{n} also has: {', '.join(good) or 'nothing extra'}." + (f" Its downside: {', '.join(down)}." if down else ""))
     return "\n".join(out)
 
 
