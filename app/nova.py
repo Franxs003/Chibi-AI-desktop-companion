@@ -386,10 +386,13 @@ class Nova:
 
         setup = sub()
         setup.add_command(label="Settings...", command=self.open_settings)
+        setup.add_command(label="Set up her offline brain...", command=self.open_offline)
         setup.add_command(label="Connect your phone...", command=self.open_phone_link)
         setup.add_command(label="AI usage", command=lambda: __import__("usage").open_usage(self))
         setup.add_command(label="Check for updates", command=lambda: self.check_updates(True))
         setup.add_separator()
+        setup.add_command(label="That answer was wrong", command=act("wrong_answer"))
+        setup.add_command(label="Answers she got wrong...", command=self.open_mistakes)
         setup.add_command(label="Something went wrong? Save a report", command=self.save_report)
         setup.add_command(label="Open error log", command=self.open_log)
         self.menu.add_cascade(label="⚙️ Settings", menu=setup)
@@ -412,6 +415,11 @@ class Nova:
         from diary import Diary
         self.diary = Diary()
         self.brain.memory_fn = self.remembered
+        from mistakes import Mistakes
+        self.mistakes = Mistakes()
+        self.last_said = None          # (time, question, answer, by): what "that's wrong" is about
+        self.wrong_until = 0.0         # just told her it's wrong: "it's X" is then the right answer
+        self.brain.hint_fn = self.mistakes.hint
         threading.Thread(target=self.diary_loop, daemon=True, name="diary").start()
         threading.Thread(target=self.update_loop, daemon=True, name="updates").start()
         self.brain.personality = self.char.personality
@@ -735,6 +743,38 @@ class Nova:
         except Exception:
             log.exception("Couldn't open the report")
         return None
+
+    def open_offline(self):
+        import offline
+        return offline.open_setup(self)
+
+    def open_mistakes(self):
+        import mistakes
+        return mistakes.open_list(self)
+
+    def apply_ai(self):
+        """Use changed AI settings right away, without a restart."""
+        for b in (self.brain, getattr(self, "phone_brain", None)):
+            if b:
+                self.setup_ai(b)
+
+    def wrong_answer(self, right=""):
+        """You said her last answer (or comment) was wrong: keep it, and don't build on it."""
+        last = self.last_said
+        if not last or time.time() - last[0] > 1800:
+            return "Hmm, which answer do you mean? I haven't said anything lately~"
+        _, q, a, by = last
+        b, trace = self.brain, dict(getattr(self.brain, "trace", {}) or {})
+        about = trace if trace.get("q") == q else {}
+        self.mistakes.add(q, a, right, by, getattr(b, "game_title", "") if getattr(b, "gaming", False) else "",
+                          about.get("notes", ""), about.get("screen", ""))
+        self.last_said = None
+        if b.history and b.history[-1].get("role") == "assistant" and q:
+            b.history = b.history[:-2]                       # or she'd repeat it
+        self.wrong_until = 0.0 if right else time.time() + 120
+        if right:
+            return f"Oh, it's {right}? Sorry! I'll remember that~ 📝"
+        return "Oh no, sorry! I wrote it down 📝 What's the right answer? (or just carry on)"
 
     def open_log(self):
         if os.path.exists(storage.LOG):
@@ -1174,6 +1214,24 @@ class Nova:
             self.busy = False
             self.set_state("idle")
             return
+        import mistakes
+        told = mistakes.said_wrong(q)
+        right = mistakes.right_answer(q) if time.time() < self.wrong_until else None
+        self.wrong_until = 0.0
+        if told is not None or right:
+            self.busy = False
+            if right and told is None:
+                self.mistakes.correct(right)
+                line = "Got it, thank you! I'll remember that~ 📝"
+            else:
+                line = self.wrong_answer(told)
+            self.chat_add(self.name, line)
+            self.set_state("talking", 3)
+            self.say(line, 6)
+            self.speak(line)
+            if by_voice and self.wrong_until and not self.in_game:
+                self.ctl.followup_until = time.time() + 15       # she just asked you something
+            return
         quick = self.actions.quick_parse(q, self.apps, self.routines)
         kwargs = {"context": self.context_text()}
         if quick and quick["type"] == "clipboard":
@@ -1599,6 +1657,14 @@ class Nova:
                 return f"Okay, I'll react to {game} again!"
             self.save_cfg({"watch_muted": muted + [game]})
             return f"Got it, I won't comment on {game} anymore 🤐"
+        if kind == "wrong_answer":
+            return self.wrong_answer()
+        if kind == "offline_setup":
+            self.root.after(0, self.open_offline)
+            return "Let's set up my own brain! 🧠"
+        if kind == "mistakes":
+            self.root.after(0, self.open_mistakes)
+            return "Here's what I got wrong~ 📝"
         if kind == "get_wiki":
             game = str(a.get("game", ""))[:60]
 
@@ -1823,12 +1889,15 @@ class Nova:
 
     def get_wiki(self, name, api):
         """Download a wiki in the background (it carries on after a restart), then start using it."""
-        todo = self.cfg.get("wiki_downloads", [])
-        if api not in todo:
-            self.save_cfg({"wiki_downloads": todo + [api]})
         self.busy = False
         self.set_state("idle")
         self.say(f"Getting the {name}! I'll tell you when I've read it~ 📚", 5)
+        self.get_wikis([(name, api)])
+
+    def get_wikis(self, wikis):
+        """[(name, api)]: add them to the downloads."""
+        todo = list(self.cfg.get("wiki_downloads", []))
+        self.save_cfg({"wiki_downloads": todo + [api for _, api in wikis if api not in todo]})
         self.wiki_worker()
 
     def wiki_worker(self):
@@ -1840,14 +1909,16 @@ class Nova:
             import library
             import wikifetch
             try:
-                while self.cfg.get("wiki_downloads"):
-                    api = self.cfg["wiki_downloads"][0]
+                failed = set()                               # one site that's down doesn't hold up the others
+                while [a for a in self.cfg.get("wiki_downloads", []) if a not in failed]:
+                    api = next(a for a in self.cfg["wiki_downloads"] if a not in failed)
                     os.makedirs(self.wiki_folder(), exist_ok=True)
                     try:
                         path = wikifetch.fetch(api, self.wiki_folder())
                     except Exception as e:
                         log.warning("Wiki download stopped (%s): %r", api, e)
-                        return                                   # what's there is kept; she goes on next time she starts
+                        failed.add(api)                          # what's there is kept; she goes on next time she starts
+                        continue
                     self.save_cfg({"wiki_downloads": [a for a in self.cfg["wiki_downloads"] if a != api]})
                     if path:
                         new = library.Library(self.wiki_folder())
@@ -2024,6 +2095,8 @@ class Nova:
                 if question:
                     note = self.actions.extract(self.actions.split_sources(full)[0])[0] if code else text
                     self.history.add(question, note or "(did it)", sources)
+                    if note:
+                        self.last_said = (time.time(), question, note, getattr(self.brain, "answered_by", None) or "")
                 if not text and not acts and re.search(r"(?i)ACTION\s*:", data):
                     log.info("Dropped an action she can't do: %s", data[:200])
                     text = "Hmm, I'm not sure how to do that one yet~ Could you ask me another way?"
@@ -2476,6 +2549,7 @@ class Nova:
         if not line or self.busy or self.bubble or self.focused() or self.game_mode or self.watcher.muted(game):
             return
         self.watcher.said.append(line)
+        self.last_said = (time.time(), "", line, "a comment about the screen")
         self.say(line, 6)
         self.set_state(self.pose(pose, "happy") if pose in ("cheer", "angry", "happy") else
                        ("gaming" if self.in_game and "gaming" in self.sprites.imgs and pose == "thinking" else "talking"),
@@ -2909,6 +2983,7 @@ class Nova:
                                      self.cfg.get("location", ""))
             self.phone_brain.memory_fn, self.phone_brain.extra = self.brain.memory_fn, self.brain.extra
             self.phone_brain.personality = self.char.personality
+            self.phone_brain.hint_fn = self.mistakes.hint
             self.setup_ai(self.phone_brain)
 
         def work():
@@ -3545,6 +3620,8 @@ if __name__ == "__main__":
         if setup and setup.get("maker"):
             from charmaker import Maker
             app.root.after(1500, lambda: Maker(app))
+        if setup and setup.get("offline"):
+            app.root.after(1500, app.open_offline)
     except json.JSONDecodeError as e:
         user32.MessageBoxW(None, f"config.json has a typo (line {e.lineno}, column {e.colno}):\n{e.msg}\n\n"
                            "Check for missing commas or extra brackets.", APP_NAME, 0x10)

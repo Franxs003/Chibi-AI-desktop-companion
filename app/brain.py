@@ -626,6 +626,11 @@ class Brain:
         prompt = question
         if context:
             prompt = f"[Right now on the user's PC: {context}]\n{question}"
+        self.trace = {"q": question}                    # what this answer was based on, in case it turns out wrong
+        fix = self.hint_fn(question, getattr(self, "game_title", "") if getattr(self, "gaming", False) else "") \
+            if getattr(self, "hint_fn", None) else ""
+        if fix:
+            prompt = f"[{fix}]\n{prompt}"
         route, normal = None, None
         self.answered_by = None
         self._now.picture = bool(image)
@@ -780,6 +785,7 @@ class Brain:
         if not reply:
             return None
         self.answered_by = f"{self.local.model} · 👀 {self.eyes_model}" + (" · 📚 library" if notes else "")
+        self.trace.update(notes=notes, screen=f"{said}\n{text}".strip())
         self.history += [{"role": "user", "content": f"{question}\n[On screen: {said[:500]}\n{text[:700]}]"},
                          {"role": "assistant", "content": reply}]
         self.last = time.time()
@@ -807,11 +813,13 @@ class Brain:
             game = getattr(self, "game_title", "") if getattr(self, "gaming", False) else ""
             if lib and not image and not hinted and lib.wants(question, game):
                 notes = lib.lookup(question, game=game)        # offline Wikipedia etc.: facts to answer from
+                self.trace["notes"] = notes
                 if notes:
                     import library as _lib
                     local_prompt, from_library = _lib.prompt_with(notes, local_prompt), True
             elif lib and lib.ok and not image and hinted and not CURRENT.search(question):
                 notes = lib.lookup(question, game=game)        # builds, drops, guides: the game wikis first
+                self.trace["notes"] = notes
                 if notes and self.mode == "local" and self.local_web and BUILDS.search(question):
                     import library as _lib                     # wikis describe, players' guides recommend: use both
                     local_prompt = _lib.prompt_with(notes[:1200], local_prompt)
@@ -865,8 +873,8 @@ class Brain:
         if not exe:
             how = ("'irm https://claude.ai/install.ps1 | iex'" if os.name == "nt"
                    else "'curl -fsSL https://claude.ai/install.sh | bash'")
-            return (f"I can't find Claude Code! Install it with {how}, run 'claude' once to sign in, "
-                    "then restart me.")
+            return ("I don't have a brain yet! 🧠 Right-click me > Settings > Set up her offline brain (free, on this PC). "
+                    f"Or use Claude: install Claude Code with {how}, run 'claude' once to sign in, then restart me.")
         tools = "WebSearch,WebFetch"
         allowed = tools
         if image:

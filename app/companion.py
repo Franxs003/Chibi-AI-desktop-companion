@@ -443,6 +443,8 @@ HELP = [
     ("Time", "\"remind me at 18:30 to call mom\" · \"timer 5 minutes\" · \"focus 25\" · \"show my reminders\""),
     ("Study", "\"quiz me on photosynthesis\" · \"make flashcards about the French revolution\" · \"study my flashcards\""),
     ("Games", "\"what's downloading on steam?\" · \"add Path of Exile 2 to my watchlist\" · \"gaming mode\""),
+    ("Wikis & brain", "\"get the wiki for Hades\" · \"set up your offline brain\" (free, answers without Claude)\n"
+                       "\"that's wrong\" / \"that's wrong, it's ...\" (I write it down and do better) · \"show your mistakes\""),
     ("Your day", "\"how was my day?\" · \"how was my week?\" · \"my stickers\" · \"daily briefing\""),
     ("Fun", "\"throw a paper plane\" · \"blow bubbles\" · \"rock paper scissors\" · \"have a cookie\" · \"sticky note: drink water\""),
     ("Phone", "Settings > Phone: text me from Telegram for reminders, notes, your PC and Steam."),
@@ -459,7 +461,7 @@ def open_help(app):
     for title, text in HELP:
         f = tk.Frame(win, bg=BG)
         f.pack(fill="x", padx=14, pady=3)
-        tk.Label(f, text=title, bg=BG, fg=ACCENT, width=11, anchor="nw", font=("Segoe UI", 10, "bold")).pack(side="left", anchor="n")
+        tk.Label(f, text=title, bg=BG, fg=ACCENT, width=13, anchor="nw", font=("Segoe UI", 10, "bold")).pack(side="left", anchor="n")
         tk.Label(f, text=text, bg=BG, fg=INK, justify="left", wraplength=560, anchor="w").pack(side="left", fill="x")
     tk.Button(win, text="Close", command=win.destroy, relief="flat", bg=ACCENT, fg="white").pack(pady=10)
     app.beside(win)

@@ -64,6 +64,9 @@ def save(app, note=""):
             out.append("         Links: " + ", ".join(h["src"][:5]))
     if not hist:
         out.append("(none yet)")
+    wrong = getattr(app, "mistakes", None)
+    if wrong and wrong.items:
+        out += ["", "Answers marked as wrong (newest last):", wrong.text(5)]
     out += ["", "Settings (secrets hidden):",
             json.dumps(_clean_config(getattr(app, "cfg", {})), indent=1, ensure_ascii=False)[:6000],
             "", "Last log lines:", _log_tail()]

@@ -182,22 +182,27 @@ def open_settings(app):
     btns.grid(row=4, column=1, sticky="w")
     tk.Button(btns, text="Test connection", relief="flat", command=test_local).pack(side="left")
 
+    def easy():
+        close()                                    # it changes these same settings
+        app.open_offline()
+    tk.Button(btns, text="Set it all up for me...", relief="flat", bg=ACCENT, fg="white", command=easy).pack(side="left", padx=(6, 0))
+
     def pick(m):
         fields["local_url"].set(llm.PRESETS["Ollama"])
         fields["local_model"].set(m)
         ai_status.config(text=f"Using {m}. Press Save.")
-    tk.Button(btns, text="Get / pick models...", relief="flat", bg=ACCENT, fg="white",
+    tk.Button(btns, text="Get / pick models...", relief="flat",
               command=lambda: __import__("modelpicker").open_picker(win, pick)).pack(side="left", padx=6)
-    row(t, 13, "Offer to get a wiki after a new game", "offer_wikis", cfg.get("offer_wikis", True), "check")
+    row(t, 15, "Offer to get a wiki after a new game", "offer_wikis", cfg.get("offer_wikis", True), "check")
     row(t, 7, "Local mode can search the web", "local_web", cfg.get("local_web", True), "check")
-    row(t, 9, "Hybrid: Claude only for pictures", "claude_pictures_only", cfg.get("claude_pictures_only", False), "check")
+    row(t, 14, "Hybrid: Claude only for pictures", "claude_pictures_only", cfg.get("claude_pictures_only", False), "check")
     row(t, 8, "Claude requests per day (0 = no limit)", "claude_daily_limit", cfg.get("claude_daily_limit", 0))
     game_modes = {"Automatic (fits it to the game)": "auto", "Small model": "small", "Claude": "claude",
                   "Same model as usual": "same"}
     row(t, 10, "While a game runs, answer with", "game_ai",
         next((k for k, v in game_modes.items() if v == cfg.get("game_ai", "auto")), "Automatic (fits it to the game)"),
         "combo", list(game_modes))
-    row(t, 12, "Model that looks at the screen (blank = Claude)", "eyes_model", cfg.get("eyes_model", ""))
+    row(t, 13, "Model that looks at the screen (blank = Claude)", "eyes_model", cfg.get("eyes_model", ""))
     row(t, 11, "Small model for games (blank = pick one)", "game_model", cfg.get("game_model", ""))
     tk.Label(t, text="Automatic: your usual model if the game leaves room on the graphics card, else a small one\n"
                      "(e.g. qwen3:4b), else Claude. Only with the local or hybrid AI.",
@@ -205,8 +210,8 @@ def open_settings(app):
     tk.Label(t, text="Over the limit she switches to the local model (if set up), or stays quiet until tomorrow.\nSee how much she used: right-click her -> AI usage.",
              bg=BG, fg="#8a7a70", justify="left").grid(row=9, column=0, columnspan=2, sticky="w")
     tk.Label(t, text="Works with any app that offers an OpenAI-compatible server: Ollama, LM Studio, llama.cpp,\n"
-                     "KoboldCpp, Jan, vLLM... For looking at your screen, pick a vision model (e.g. qwen2.5-vl).\n"
-                     "Coding in your projects and web search always use Claude.",
+                     "KoboldCpp, Jan, vLLM... \"Set it all up for me\" picks a brain and eyes that suit this PC.\n"
+                     "Coding in your projects always uses Claude.",
              bg=BG, fg="#8a7a70", justify="left").grid(row=6, column=0, columnspan=2, sticky="w", pady=(8, 0))
 
     t = tab("Voice")
@@ -352,7 +357,8 @@ def open_settings(app):
     def save():
         g = {k: v.get() for k, v in fields.items()}
         try:
-            new = dict(cfg)
+            with open(CONFIG, encoding="utf-8-sig") as f:
+                new = json.load(f)                 # what changed while this window was open stays (wiki downloads...)
             for k in ("name", "location", "model", "effort", "language", "whisper_model", "hotkey", "character", "code_folder",
                       "code_effort", "telegram_token", "summary_time", "local_url", "local_model", "local_key"):
                 new[k] = g[k].strip()

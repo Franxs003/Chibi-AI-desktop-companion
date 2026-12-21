@@ -188,6 +188,10 @@ def _quick_jarvis(t):
         return {"type": "watch", "on": False}
     if re.match(r"^(dont|do not|stop) (react|reacting|comment|commenting) (to|on) (this|the) game$|^mute (this|the) game$", t):
         return {"type": "mute_game"}
+    if re.match(r"^(?:set ?up|install|open|get)(?: up)? (?:your |her |the |an? )?(?:offline|local|own)(?: (?:brain|ai|model|eyes|mode|setup|set up))+$", t):
+        return {"type": "offline_setup"}
+    if re.match(r"^(?:show|open|list)(?: me)? (?:your |the )?(?:mistakes|wrong answers)$|^what did you get wrong$", t):
+        return {"type": "mistakes"}
     if re.match(r"^(what can you do|help|show (me )?(the )?help|what are your (commands|features)|"
                 r"que (puedes|sabes) hacer)$", t):
         return {"type": "help"}

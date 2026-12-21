@@ -56,7 +56,7 @@ def run(parent=None):
     root.attributes("-topmost", True)
     tk.Label(root, text=f"Welcome to {APP_NAME}! ✨", bg=BG, fg=ACCENT, font=("Segoe UI", 16, "bold")).pack(
         anchor="w", padx=20, pady=(16, 2))
-    tk.Label(root, text="A little character that lives on your desktop, answers questions with Claude, "
+    tk.Label(root, text="A little character that lives on your desktop, answers questions "
                         "and helps around your PC.\nA few quick choices and you're set (all of it can be "
                         "changed later in Settings).", bg=BG, fg=MUTED, justify="left").pack(anchor="w", padx=20)
 
@@ -75,9 +75,13 @@ def run(parent=None):
         root.destroy()
     lang.bind("<<ComboboxSelected>>", relang)
 
-    # 1. Claude Code
-    box = tk.LabelFrame(root, text=" 1. Claude (the brain) ", bg=BG, fg=INK, padx=12, pady=8)
+    # 1. brain: Claude Code, or a free model on this PC (set up in its own window right after this one)
+    box = tk.LabelFrame(root, text=" 1. Her brain ", bg=BG, fg=INK, padx=12, pady=8)
     box.pack(fill="x", padx=20, pady=(12, 4))
+    which = tk.StringVar(value="claude")
+    for value, text in (("claude", "Claude: the smartest. Needs a Claude subscription (Pro/Max)."),
+                        ("pc", "On this PC: free and private. I'll help you set it up right after this.")):
+        tk.Radiobutton(box, text=text, variable=which, value=value, bg=BG, command=lambda: refresh()).pack(anchor="w")
     st = tk.Label(box, bg=BG, fg=INK, justify="left", wraplength=520)
     st.pack(anchor="w")
     btns = tk.Frame(box, bg=BG)
@@ -92,6 +96,11 @@ def run(parent=None):
             subprocess.Popen(pc.terminal_command(os.path.expanduser("~"), cmd.replace(";", " &&")))
 
     def refresh():
+        if which.get() == "pc":
+            for w in btns.winfo_children():
+                w.destroy()
+            st.config(text="It needs one free app (Ollama) and a download of about 3 GB. You can add Claude later.", fg=INK)
+            return
         s = claude_status()
         for w in btns.winfo_children():
             w.destroy()
@@ -110,6 +119,8 @@ def run(parent=None):
                       command=lambda: show_terminal("irm https://claude.ai/install.ps1 | iex; claude")).pack(
                 side="left", padx=(0, 6))
         tk.Button(btns, text="Check again", relief="flat", command=refresh).pack(side="left")
+    if claude_status() == "missing":
+        which.set("pc")
     refresh()
 
     # 2. character
@@ -160,9 +171,9 @@ def run(parent=None):
     watch = tk.BooleanVar(value=False)
     start = tk.BooleanVar(value=True)
     tk.Checkbutton(box, text="Listen for the wake word (the microphone is processed on this PC; only what you "
-                             "ask goes to Claude)", variable=listen, bg=BG).pack(anchor="w")
-    tk.Checkbutton(box, text="Watch my screen while I play and react (sends a screenshot to Claude now and then; "
-                             "never saved)", variable=watch, bg=BG).pack(anchor="w")
+                             "ask goes to her brain)", variable=listen, bg=BG).pack(anchor="w")
+    tk.Checkbutton(box, text="Watch my screen while I play and react (with Claude as her brain, it gets a "
+                             "screenshot now and then; never saved)", variable=watch, bg=BG).pack(anchor="w")
     tk.Checkbutton(box, text="Start when Windows starts" if sys.platform == "win32" else "Start when I log in", variable=start, bg=BG).pack(anchor="w")
     tk.Label(box, text="Anything that runs a program, closes apps or changes your PC always asks you first.",
              bg=BG, fg=MUTED).pack(anchor="w", pady=(4, 0))
@@ -183,6 +194,7 @@ def run(parent=None):
         except Exception:
             storage.log.exception("Autostart setup failed")
         result["maker"] = bool(make_own.get())
+        result["offline"] = which.get() == "pc"
         root.destroy()
 
     tk.Button(root, text="Let's go! →", command=done, relief="flat", bg=ACCENT, fg="white", padx=16, pady=4,

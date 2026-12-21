@@ -61,7 +61,8 @@ def pyinstaller(characters):
     for mod in ("companion", "study", "toys", "phone", "pc", "watcher", "charmaker", "character", "firstrun",
                 "settings", "history", "play", "reminders", "watchlist", "volume", "coder", "codeview", "music",
                 "speech", "voice", "av", "draw", "layered", "world", "mood", "memory", "brain", "actions",
-                "llm", "websearch", "usage", "modelpicker", "i18n"):
+                "llm", "websearch", "usage", "modelpicker", "i18n", "offline", "mistakes", "hwscan", "library", "wikifetch",
+                "steamctl"):
         args += ["--hidden-import", mod]
     args += ["--paths", SRC, os.path.join(SRC, "nova.py")]
     subprocess.run(args, check=True, cwd=SRC)
