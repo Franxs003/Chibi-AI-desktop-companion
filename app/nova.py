@@ -538,6 +538,15 @@ class Nova:
         brain.game_ai = self.cfg.get("game_ai", "auto")
         brain.game_model = (self.cfg.get("game_model") or "").strip()
         brain.vram_free = self.vram_free
+        name = (self.cfg.get("big_model") or "").strip() if backend != "claude" else ""
+        if name and getattr(getattr(self, "big", None), "model", "") != name:
+            import bigbrain
+            self.big = bigbrain.Big(name, self.cfg.get("big_url", ""), self.ram_free)
+            self.big.gaming = getattr(self, "gaming", False)
+            threading.Thread(target=self.big_loop, args=(self.big,), daemon=True, name="big-model").start()
+        elif not name:
+            self.big = None
+        brain.big = self.big
         brain.on_route = self.game_route_note
         brain.on_slow = self.slow_note
         brain.slow_after = float(self.cfg.get("slow_note_after", 12))
@@ -552,6 +561,27 @@ class Nova:
         brain.gaming = getattr(self, "gaming", False) and self.cfg.get("free_gpu_in_games", True)
         brain.on_usage = self.usage.add
         brain.over_limit = self.over_limit
+
+    def ram_free(self):
+        """GB of memory free right now (None if there's no telling)."""
+        try:
+            if os.name != "nt":
+                with open("/proc/meminfo") as f:
+                    return next(int(x.split()[1]) for x in f if x.startswith("MemAvailable")) / 2**20
+            import ctypes
+            buf = (ctypes.c_ulonglong * 8)()
+            ctypes.cast(buf, ctypes.POINTER(ctypes.c_ulong))[0] = 64
+            return buf[2] / 2**30 if ctypes.windll.kernel32.GlobalMemoryStatusEx(buf) else None
+        except Exception:
+            return None
+
+    def big_loop(self, big):
+        while getattr(self, "big", None) is big:
+            try:
+                big.check()
+            except Exception:
+                log.exception("Big model check failed")
+            time.sleep(20)
 
     def over_limit(self):
         if not self.usage.over():
@@ -2655,6 +2685,8 @@ class Nova:
     def gaming_changed(self, in_game):
         """While a fullscreen game runs, the local model gives the graphics card back right after each answer
         (an 8 GB card can't hold a game and a 5 GB model at once without the FPS dropping)."""
+        if getattr(self, "big", None):
+            self.big.game(in_game)
         if not self.cfg.get("free_gpu_in_games", True):
             return
         if not in_game:

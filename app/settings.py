@@ -204,6 +204,7 @@ def open_settings(app):
         "combo", list(game_modes))
     row(t, 13, "Model that looks at the screen (blank = Claude)", "eyes_model", cfg.get("eyes_model", ""))
     row(t, 11, "Small model for games (blank = pick one)", "game_model", cfg.get("game_model", ""))
+    row(t, 16, "Bigger model when not gaming (Magnitude id)", "big_model", cfg.get("big_model", ""), width=44)
     tk.Label(t, text="Automatic: your usual model if the game leaves room on the graphics card, else a small one\n"
                      "(e.g. qwen3:4b), else Claude. Only with the local or hybrid AI.",
              bg=BG, fg="#8a7a70", justify="left").grid(row=12, column=0, columnspan=2, sticky="w")
@@ -368,6 +369,7 @@ def open_settings(app):
             new["game_ai"] = game_modes.get(g["game_ai"], g["game_ai"] if g["game_ai"] in game_modes.values() else "auto")
             new["game_model"] = g["game_model"].strip()
             new["eyes_model"] = g["eyes_model"].strip()
+            new["big_model"] = g["big_model"].strip()
             new["ui_language"] = next((c for c, n in i18n.LANGUAGES.items() if n == g["ui_language"]), "en")
             new["claude_daily_limit"] = max(0, int(float(g["claude_daily_limit"] or 0)))
             new["ai_backend"] = modes.get(g["ai_backend"], g["ai_backend"] if g["ai_backend"] in modes.values() else "claude")

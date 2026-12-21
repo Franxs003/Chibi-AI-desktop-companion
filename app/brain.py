@@ -55,6 +55,7 @@ FIGHT = re.compile(r"(?i)\b(fight\w*|boss\w*|battl\w*|intense|combat|enem(?:y|ie
                    r"shoot\w*|headshots?|died|dying|victory)\b")
 # "which riven is better", "which mission should I do": there are choices on the screen
 CHOOSE = re.compile(r"(?i)\b(?:which|what)\b.*\b(?:better|best|pick|choose|should i|worth|stronger|higher)\b|\bcompare\b|\bbetter\b.*\bor\b")
+EXPLAIN = re.compile(r"(?i)^\W*(?:please |can you |could you )?(?:explain|why|who|describe|compare|write (?:me )?a|what(?:'s| is) the difference)\b")
 NOT_A_CHOICE = re.compile(r"(?i)\b(?:normal|easy|hard|remaining|cap|daily|weekly|\d+[hm] ?\d*)\b")      # switches, limits and timers
 JUDGE = re.compile(r"(?i)\b(good|bad|better|best|improve|rate|think of|thoughts|change|missing|wrong|worth|ok|okay|optimal|fix)\b")
 NOT_ABOUT_GAME = re.compile(r"(?i)\b(weather|forecast|rain|temperature|news|stock|price|president|movie|song|time is it)\b")
@@ -667,11 +668,34 @@ class Brain:
                 if route[0] == "claude":
                     return self._ask_claude_now(question, on_status, context, stdin_text, image, fresh)
                 normal, self.local.model = self.local.model, route[1]
+        big = getattr(self, "big", None)
+        if (big and not route and not image and self.local and self.mode != "claude" and big.ready() and not getattr(self, "gaming", False)
+                and force != "normal" and not (self._small_job(question) and self._usual_there())):
+            usual, before = self.local, list(self.history)
+            self.local = big.local
+            try:
+                reply = self._ask(system, prompt, question, on_status, context, stdin_text, image, fresh)
+            finally:
+                self.local = usual
+            if reply and self.answered_by and not reply.startswith("My local AI didn't answer"):
+                self.answered_by = self.answered_by.replace(big.model, "big model")
+                if EXPLAIN.search(question):            # "explain RAM" is no reason to run a PC check
+                    reply = re.sub(r"(?im)^\s*ACTION:.*$", "", reply).strip() or reply
+                return reply
+            big.failed()                                 # her usual model answers instead
+            self.history, self.answered_by = before, None
         try:
             return self._ask(system, prompt, question, on_status, context, stdin_text, image, fresh)
         finally:
             if normal is not None:
                 self.local.model = normal
+
+    def _small_job(self, question):
+        """Commands and things to remember: her own trained model knows those better than a bigger one."""
+        return bool(COMMANDISH.search(question) or DEVICE.search(question) or ASKED_TO_KEEP.search(question))
+
+    def _usual_there(self):
+        return self.local.model in self.local.models()
 
     def small_model(self):
         sizes = self.local.sizes() if self.local else {}
